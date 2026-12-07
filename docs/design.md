@@ -402,9 +402,10 @@ A claim that fails is marked `unsupported`. It is kept for audit and never used 
 For a posting $p$ that passes the hard filters:
 
 $$
-\text{score}(p) = \operatorname{round}\Big(\sum_i w_i\, f_i(p) \;+\; \sum_r \delta_r\, \mathbb{1}[\text{rule } r \text{ matches } p],\ 6\Big),
-\qquad f_i \in [0,1],\ \ \sum_i w_i = 1
+\mathrm{score}(p) = \sum_i w_i f_i(p) + \sum_r \delta_r \mathbf{1}_r(p), \qquad f_i \in [0,1], \qquad \sum_i w_i = 1
 $$
+
+Here $\mathbf{1}_r(p)$ is 1 when rule $r$ matches $p$ and 0 otherwise. The result is rounded to 6 decimals.
 
 A posting that fails a hard filter scores 0, but it is kept, with the reasons it failed:
 - the posting is closed;
@@ -535,7 +536,7 @@ graph LR
 For the user's skill areas $\mathcal{A}$, with $\sigma_{st}$ the number of shortest $s$–$t$ paths and $\sigma_{st}(p)$ the number passing through $p$:
 
 $$
-\beta(p) \;=\; \binom{|\mathcal{A}|}{2}^{-1} \sum_{\{A,B\} \subseteq \mathcal{A}} \frac{1}{|A|\,|B|} \sum_{s \in A} \sum_{t \in B} \frac{\sigma_{st}(p)}{\sigma_{st}}
+\beta(p) = \binom{|\mathcal{A}|}{2}^{-1} \sum_{\lbrace A,B \rbrace \subseteq \mathcal{A}} \frac{1}{|A| |B|} \sum_{s \in A} \sum_{t \in B} \frac{\sigma_{st}(p)}{\sigma_{st}}
 $$
 
 The per-pair terms are kept, so every posting can say *which* skill areas it bridges.
