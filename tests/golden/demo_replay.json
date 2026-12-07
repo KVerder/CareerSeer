@@ -1,0 +1,10 @@
+{
+  "artifact_hashes": {
+    "01_research/documents.jsonl": "848124ca7df247170f8c5f1b5089a3262ce23b221b078c6218dea51ea86297b4",
+    "01_research/postings.raw.jsonl": "b3ac1c5c88f4530f1202e6d5ec6c61882029d4a031507f4e385a754365367c42",
+    "02_normalise/postings.jsonl": "9c36ff62d11b13c66754cd94e0107dc7784b4a04c2d99b9648e1fa77c03c6400",
+    "03_score/scorecards.jsonl": "d348cd5847a725b2b9a91b225815db0fe5a37fb7ca8f900f46cda8146b762160"
+  },
+  "manifest_sha256": "454bbba4bc4b13757db8b57aeab5687c2a87895ce3227c720667bb606481f38b",
+  "status": "ok"
+}

@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python: ["3.12", "3.13"]
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install (locked)
+        run: uv sync --locked
+
+      - name: ruff check
+        run: uv run --frozen ruff check
+
+      - name: ruff format
+        run: uv run --frozen ruff format --check
+
+      - name: mypy --strict
+        run: uv run --frozen mypy
+
+      - name: import-linter (D-8 and layering)
+        run: uv run --frozen lint-imports
+
+      - name: Privacy guard on tracked files
+        run: git ls-files -z | xargs -0 uv run --frozen python -m careerseer.devtools.privacy_guard
+
+      - name: pytest (unit, property, determinism; branch coverage >= 90 %)
+        run: uv run --frozen pytest
+
+      - name: JavaScript tests
+        if: hashFiles('tests/js/**/*.test.mjs') != ''
+        run: node --test "tests/js/**/*.test.mjs"
+
+  gitleaks:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

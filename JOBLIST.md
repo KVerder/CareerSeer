@@ -12,16 +12,16 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` to do. References point to [doc
 - [ ] Freeze v1.0 scope → design document v1.0
 
 ## M1: Foundations
-- [ ] `pyproject.toml`, `uv.lock`, `src/` layout, Python 3.12–3.13
-- [ ] ruff, `mypy --strict`, import-linter contracts (scoring may not import relationship data, D-8), pre-commit, gitleaks
-- [ ] CI: GitHub Actions, Ubuntu + Windows × Python 3.12 + 3.13
-- [ ] `RunContext`: run clock, seeded RNG namespaces; banned-API lint rules (§15)
-- [ ] Canonical JSON writer and artifact hashing (§7)
-- [ ] Content-addressed store, append-only index, run manifest (§16)
-- [ ] HTTP gateway: secret redaction, rate limits, robots.txt, retries, budgets, record/replay, offline mode (§6.2, §20)
-- [ ] Stage runner with fingerprints and memoisation
-- [ ] CLI skeleton: `init`, `config check`, `status`
-- [ ] Determinism test harness (§15)
+- [x] `pyproject.toml`, `uv.lock`, `src/` layout, Python 3.12–3.13
+- [x] ruff, `mypy --strict`, import-linter contracts (scoring may not import relationship data, D-8), pre-commit, gitleaks
+- [~] CI: GitHub Actions, Ubuntu + Windows × Python 3.12 + 3.13 (workflow written; first green run pending a push)
+- [x] `RunContext`: run clock, seeded RNG namespaces; banned-API lint rules (§15)
+- [x] Canonical JSON writer and artifact hashing (§7)
+- [x] Content-addressed store, append-only index, run manifest (§16)
+- [x] HTTP gateway: secret redaction, rate limits, robots.txt, retries, budgets, record/replay, offline mode (§6.2, §20)
+- [x] Stage runner with fingerprints and memoisation
+- [x] CLI skeleton: `init`, `config check`, `status`
+- [x] Determinism test harness (§15)
 
 ## M2: Profile and keyword lock
 - [ ] CV text extraction: Markdown, TXT, PDF, DOCX (FR-1)
