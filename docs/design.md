@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft v0.1, for owner review |
+| **Status** | v0.2 (adds lead book, daily new leads, live network view, rescore propagation, provider choices) |
 | **Date** | 7 December 2026 |
 | **Owner** | @KVerder |
 | **Scope** | v1.0: command-line tool, single user, local-first |
@@ -26,6 +26,12 @@ The last stage is the distinctive one. It builds a network of postings and skill
 - Inside a dense cluster of similar roles, specialists win.
 - Between clusters, a role needs a combination of skills that few candidates hold. That is where a broad profile is hardest to substitute.
 
+Day to day, CareerSeer is used through two files in one folder:
+- **The lead book** (`CareerSeer-leads.xlsx`): every lead ever found. A scheduled run (daily by default) adds new leads and marks them NEW.
+- **The network view** (`CareerSeer-network.html`): next to the lead book, it loads that workbook automatically and draws the job network.
+
+When you rescore a job, or change how strongly two jobs are linked, the change spreads to similar jobs along the network's edges, weighted by edge strength (§11.7).
+
 ## 2. Goals and non-goals
 
 ### 2.1 Goals
@@ -44,9 +50,9 @@ The last stage is the distinctive one. It builds a network of postings and skill
 
 - Applying to jobs or contacting anyone. CareerSeer never sends a message.
 - Scraping login-walled sites, or sites whose terms prohibit automated access (§9.3).
-- A web UI or multi-user hosting.
+- A hosted web app or multi-user hosting. The network view (§14.3) runs on `127.0.0.1` only.
 - Salary benchmarking or market analytics beyond the market map in §12.
-- Real-time alerts. Scheduled runs are left to cron or Windows Task Scheduler.
+- Push notifications. New leads are flagged in the lead book; a desktop notification is an optional extra.
 
 ## 3. Background: lessons from the prototype
 
@@ -89,6 +95,10 @@ CareerSeer replaces a prototype used for one real job search in late 2026. It co
 | FR-10 | **Reporting.** Markdown report, XLSX and JSONL; a diff between runs; `explain` for any posting. |
 | FR-11 | **Overrides and labels** are data files, applied deterministically and logged. |
 | FR-12 | **CLI.** One command per stage, plus `run`, `plan`, `status`, `diff`, `explain`, `gc`. |
+| FR-13 | **New leads on a schedule.** `careerseer schedule install` registers a recurring run with the OS scheduler, daily by default and interval configurable. Each run marks leads it has never seen before as NEW (§14.4). |
+| FR-14 | **Lead book.** One persistent Excel workbook holds every lead across runs, with generated columns plus user columns (my score, my status, notes). User columns are read back into the feedback ledger before each rewrite (§14.2). |
+| FR-15 | **Network view.** An HTML view in the lead-book folder loads the workbook from that same folder with no drag and drop, draws the job network, and lets the user edit edge strengths and rescore jobs (§14.3). |
+| FR-16 | **Rescore propagation.** A manual rescore adjusts similar jobs' scores along network edges, weighted by edge strength. The adjustment is linear, deterministic, and decomposes per rated job (§11.7). |
 
 ### 4.2 Non-functional
 
@@ -283,14 +293,36 @@ class Source(Protocol):
 | Arbeitnow | Board (EU) | Public job-board API | none | |
 | Remotive | Board (remote) | Public API | none | |
 
-**Tier B: Google-for-Jobs aggregators (opt-in, usually paid).**
-- Examples: JSearch (OpenWeb Ninja, also on RapidAPI) and SerpApi Google Jobs.
+**Tier B: Google-for-Jobs aggregators (opt-in, paid).**
 - They return listings from Google for Jobs, which includes postings published on LinkedIn, Indeed, Glassdoor and ZipRecruiter. The provider collects the data, not CareerSeer.
 - Treat them as best-effort: their access methods and terms are outside our control.
+- **Default: JSearch (OpenWeb Ninja).** Prices checked 7 Dec 2026:
+
+| JSearch plan | Price | Requests included | Overage | Rate limit |
+|---|---|---|---|---|
+| Free | $0 / month | 200 (hard limit) | — | 1,000 / hour |
+| **Pay as you go** | **$0.005 per request** | — | — | 5 / second |
+| Pro | $25 / month | 10,000 | $0.003 | 5 / second |
+| Ultra | $75 / month | 50,000 | $0.002 | 10 / second |
+| Mega | $150 / month | 200,000 | $0.001 | 20 / second |
+
+  A personal daily run of about 20 queries uses about 600 requests a month. That is **about $3 a month on pay as you go**, more than the free tier allows and far below Pro. The planner (§8.3) shows this estimate before every run.
+- Alternative: SerpApi Google Jobs.
 
 **Tier C: unofficial platform APIs (disabled by default).**
-- These are third-party APIs that return LinkedIn, Indeed or Glassdoor listings directly. Examples: OpenWeb Ninja's real-time platform APIs, and providers catalogued by Firecrawl.
+- These are third-party APIs that return LinkedIn, Indeed or Glassdoor listings directly.
 - The platforms' own terms prohibit automated collection (for example the LinkedIn User Agreement §8.2). So each provider needs `allow_unofficial: true` in config, every report that uses one says so, and none is ever the only path to a result.
+- **LinkedIn vendor choice.** Enforcement history is the deciding factor:
+  - LinkedIn sued Proxycurl in January 2025; Proxycurl shut down in July 2025.
+  - LinkedIn's case against ProAPIs ended in a consent judgment on 16 September 2026.
+  - So prefer vendors that **never use the user's own LinkedIn login**, and keep the adapter vendor-swappable.
+
+| Vendor | Access | Price (vendor or third-party listing, Oct–Dec 2026; verify at signup) | Uses your login? | Role |
+|---|---|---|---|---|
+| **Bright Data, LinkedIn jobs scraper API** | REST, dataset delivery | $1.50 per 1,000 records; 5,000 free records/month | No | **Primary.** A daily personal run of ~100 jobs (~3,000/month) fits in the free tier. |
+| HarvestAPI (Apify actor, also in Firecrawl's catalogue) | REST | Pay per result; through Firecrawl, ≤ 1 credit per search page or job | No | Fallback |
+| Scavio | REST | ~$0.10 per search page, ~$0.30 per full job | No | Not used: expensive per job |
+| PhantomBuster, session-based open-source scrapers | Browser session | — | **Yes** | **Excluded:** puts the user's own account at risk |
 
 **Tier D: web search for keyword discovery.**
 - Pluggable `SearchProvider`s: Brave Search API, Exa, Tavily, Firecrawl search.
@@ -467,6 +499,47 @@ Fit must reflect the candidate's profile against the role, not who they know.
 1. From `labels.yaml` (interested · applied · rejected), weights are fitted by L2-regularised logistic regression (lbfgs, fixed tolerance) with cross-validation.
 2. The result is a **proposed** weight diff for the user to accept. It is never applied automatically.
 
+### 11.7 Manual rescoring and propagation through the network
+
+When the user rescores a job (in the lead book or the network view), the signal also moves jobs that the network says are similar. How far it moves depends on edge strength. This is local, immediate learning. It complements the global weight calibration in §11.6.
+
+**Definitions.**
+- Let $s_i$ be the base score of job $i$ (§11.1).
+- Let $R$ be the set of jobs with a manual score $m_j$, and let $r_j = m_j - s_j$ be the user's correction.
+- Let $w_e \in [0,1]$ be edge strengths in the job graph $G_\text{market}$ (§12), after the user's edge edits (§14.3).
+
+**Influence.** The influence of a rated job $j$ on another job $i$ is the strength of the strongest connecting path of at most $h$ edges (default $h = 2$):
+
+$$
+\pi_{ij} = \max_{\text{paths } i \to j,\ |path| \le h} \ \prod_{e \in path} w_e
+$$
+
+It is computed as a shortest path with edge length $-\ln w_e$. Ties are broken by node ID.
+
+**Adjustment.** A shrinkage-weighted average of nearby corrections:
+
+$$
+a_i = \frac{\sum_{j \in R} \pi_{ij} r_j}{\kappa + \sum_{j \in R} \pi_{ij}}
+$$
+
+The final score is $m_i$ for a rated job and $s_i + a_i$ for every other job.
+
+$\kappa$ (default 1.0) is the prior strength: how much evidence a job needs before its score moves by the full correction.
+
+**Worked example.** You raise job A by $+0.20$.
+- A neighbour linked with strength 0.8 moves by $0.8 \times 0.20 / 1.8 = +0.089$.
+- A neighbour linked with strength 0.3 moves by $+0.046$.
+- Several agreeing ratings nearby push a job closer to the full correction.
+
+**Properties.**
+- **Linear in the corrections**, so every adjustment breaks down exactly into one contribution per rated job. The workbook and the view show "+0.089 from your rating of job A (link 0.8)".
+- **Deterministic.**
+- **Bounded:** $|a_i| \le \max_j |r_j|$.
+- **Responsive:** editing an edge's strength changes the influence immediately.
+- **Reversible:** deleting a rating removes its effect.
+
+**Separation from fit (D-8).** The adjustment is stored next to the base score, never merged into it. The weight calibration in §11.6 fits on base features only.
+
 ## 12. Stage 4 — Clustering
 
 **Purpose:** show the shape of the opportunity space as families of related roles (the **market map**), and supply the community structure used in §13.
@@ -475,7 +548,7 @@ Fit must reflect the candidate's profile against the role, not who they know.
 |---|---|
 | Unit | Postings that pass the hard filters (or all open postings, configurable) |
 | Vectors | L2-normalised embeddings. Without embeddings, TF-IDF over ESCO skill IDs. |
-| Graph | Symmetric k-nearest-neighbour graph, $k = 10$; edges with cosine < 0.3 dropped |
+| Graph | Symmetric k-nearest-neighbour graph, $k = 10$; edges with cosine < 0.3 dropped. The user's edge edits (§14.3) are applied last: changed strengths, added links, removed links (strength 0). |
 | Algorithm | Leiden (Traag et al., 2019), modularity objective, resolution $\gamma = 1.0$, fixed seed, iterated to convergence, nodes inserted in `posting_id` order |
 | Stability | Rerun with 10 fixed seeds and report the mean pairwise adjusted Rand index, warning if it is below 0.8. The seed-0 partition is the canonical one. |
 | Labels | Top class-based TF-IDF terms per cluster. An optional LLM label is cached and marked as such. |
@@ -572,7 +645,9 @@ Pareto fronts need no trade-off weight, and they explain themselves: no other ro
   - the centre of a star;
   - the interior nodes of a path.
 
-## 14. Reporting
+## 14. Reporting, lead book and network view
+
+### 14.1 Run reports
 
 - **`report.md`** (renders in Obsidian and on GitHub):
   - run status: ok or degraded, sources used, budget spent;
@@ -586,6 +661,90 @@ Pareto fronts need no trade-off weight, and they explain themselves: no other ro
 - **JSONL** for every artifact.
 - **`careerseer diff RUN_A RUN_B`** lists new postings, closed postings, score moves larger than 0.05, and status changes.
 - **`careerseer explain POSTING_ID`** traces a posting's full lineage, from source documents to rank.
+
+### 14.2 The lead book
+
+**Location.** One persistent workbook, `leads/CareerSeer-leads.xlsx`. The folder is configurable and can sit anywhere, for example in an Obsidian vault.
+
+**Source of truth.** The workbook is a *view*. The record lives in three append-only ledgers in the workspace:
+- `leads.jsonl`: every lead with `first_seen`, `last_seen` and liveness history;
+- `feedback.jsonl`: rescores, statuses and notes;
+- `edges.jsonl`: edge edits.
+
+The workbook is regenerated from them, so a corrupted or deleted workbook loses nothing.
+
+| Sheet | Contents |
+|---|---|
+| **Leads** | One row per lead ever seen: `posting_id` (hidden, used for matching), NEW flag, first and last seen, status (open/closed), title, company, location, link, base score, network adjustment, final score, bridge β, cluster, *my score*, *my status* (interested · applied · interviewing · rejected · not for me), *notes*. Generated columns have a grey header; user columns are white. Frozen header row and autofilter. Sorted by final score. |
+| **Edges** | The job network: source, target, computed strength, *my strength*. Editable here or in the view. |
+| **Companies** | One row per company: open roles, best final score, watchlist flag, verified claims with links. |
+| **Runs** | Run log: date, mode, status (ok/degraded), new, closed, sources used, budget spent. |
+| **How to use** | Which columns you can edit and what happens when you do. |
+
+**Round trip.** Before each rewrite, CareerSeer reads the user columns back from the workbook. It matches rows by `posting_id` and appends any changes to `feedback.jsonl`, timestamped with the file's modification time. If an entry for the same item exists in the ledger, the later one wins.
+
+**Excel open and locked.** Excel locks an open workbook on Windows. In that case CareerSeer never overwrites it:
+- it saves to the ledgers;
+- it writes nothing to the workbook;
+- it retries on the next run or view refresh;
+- the view shows "close the workbook in Excel to refresh it".
+
+No edit is lost.
+
+### 14.3 The network view
+
+**Files.** `leads/CareerSeer-network.html` sits in the same folder as the lead book. A launcher sits next to them: `Open CareerSeer.cmd` on Windows, `.command` on macOS, `.sh` on Linux.
+
+**Why a launcher is needed.** Browsers do not let a page opened from disk (`file://`) read other files on disk. So an HTML file cannot read the workbook next to it by itself. Double-clicking the launcher runs `careerseer view`, which:
+1. starts a small local server bound to `127.0.0.1`, serving only that folder;
+2. opens the browser at the view, with a random session token in the URL;
+3. the page then fetches `./CareerSeer-leads.xlsx` from the same folder and parses it in the browser (SheetJS, vendored).
+
+There is no drag and drop, and no file picker.
+
+**Fallback.** If the HTML is opened directly, it shows the data snapshot embedded at generation time, with a banner saying when the snapshot was taken and pointing to the launcher for live data and editing.
+
+**Live sync.** The page polls the workbook's modification time every 5 seconds and reloads when the file changes, for example after you save edits in Excel.
+
+**Interaction.**
+- **Nodes** are jobs, sized by final score and coloured by cluster. A toggle switches to the skill-bridge view of §13.
+- **Click a job** to see its details, the score breakdown and the propagation contributions. A **my score** field rescores it.
+- **Click an edge** to get a strength slider from 0 to 1. Setting 0 removes the link.
+- **Shift-click two jobs** to add a link between them.
+- **Edits** are sent to the local server, which:
+  - appends them to `feedback.jsonl` or `edges.jsonl`;
+  - recomputes the local stages (scoring adjustments §11.7, clustering §12, identification §13) offline in seconds, as a *derived run* with its own manifest;
+  - rewrites the workbook (subject to the lock rule above).
+
+  The page then redraws.
+- **Filters:** NEW only, open only, cluster, minimum score.
+
+**Layout determinism.** Node positions are computed server-side (seeded force layout) and stored in the Edges sheet, so the picture is the same every time it opens.
+
+**Security.**
+- The server binds to `127.0.0.1` only.
+- Every write needs the session token.
+- The page loads no external resources (strict Content-Security-Policy), so viewing your leads sends nothing over the internet.
+
+### 14.4 New leads on a schedule
+
+- **`careerseer schedule install [--every 1d] [--at 07:00]`** registers a recurring run with the OS scheduler:
+  - Windows: Task Scheduler (`schtasks`), with "run as soon as possible after a missed start";
+  - macOS: `launchd`;
+  - Linux: a cron entry.
+  - `schedule status` and `schedule remove` manage it.
+- **Each scheduled run:**
+  1. runs research (live, within budgets);
+  2. runs verification, scoring, clustering and identification;
+  3. updates the ledgers and the lead book.
+- **What changes in the lead book:**
+  - leads never seen before get **NEW** and `first_seen` = today;
+  - leads no longer found, or found closed, are marked closed with the date;
+  - nothing is deleted.
+- **Safety:**
+  - a lock file stops two runs overlapping;
+  - a run that hits its budget completes as `degraded` and says so in the Runs sheet.
+- **Optional:** a desktop notification ("7 new leads") is off by default.
 
 ## 15. Determinism contract
 
@@ -614,6 +773,9 @@ The workspace defaults to `./careerseer-data`. Its location is configurable, and
 careerseer-data/
 ├── profile/        cv.md, preferences.yaml, keywords.lock.yaml, watchlist.yaml,
 │                   overrides.yaml, labels.yaml, contacts.csv (optional)
+├── ledgers/        leads.jsonl, feedback.jsonl, edges.jsonl   (append-only, §14.2)
+├── leads/          CareerSeer-leads.xlsx, CareerSeer-network.html, Open CareerSeer.cmd
+│                   (folder path configurable, e.g. inside an Obsidian vault)
 ├── store/
 │   ├── blobs/ab/cdef...   response bodies, content-addressed (sha256), gzip
 │   ├── index.jsonl        append-only: request_key -> (fetched_at, blob hash, status)
@@ -691,6 +853,11 @@ careerseer diff RUN_A RUN_B
 careerseer explain POSTING_ID [--run RUN_ID]
 careerseer status
 careerseer gc --keep N
+careerseer leads [--new]                # print or rebuild the lead book
+careerseer view                         # local network view (§14.3)
+careerseer rescore POSTING_ID SCORE     # same effect as editing "my score"
+careerseer edge POSTING_A POSTING_B STRENGTH
+careerseer schedule install [--every 1d] [--at 07:00] | status | remove
 ```
 
 | Exit code | Meaning |
@@ -743,6 +910,8 @@ careerseer gc --keep N
 | Embeddings (optional) | sentence-transformers with a small pinned model, on CPU | Free, local, private |
 | Graphs | python-igraph + leidenalg; networkx | Leiden, exact betweenness, subset betweenness, oracle tests |
 | Reports | Jinja2 (Markdown), openpyxl | |
+| Network view | stdlib `http.server` (`ThreadingHTTPServer`); vendored Cytoscape.js and SheetJS, pinned by checksum | No framework dependency; works offline; no CDN calls |
+| Scheduling | `schtasks`, `launchd`, cron, wrapped by `careerseer schedule` | Uses the OS scheduler; no daemon to keep alive |
 | Quality | pytest, hypothesis, respx, syrupy, ruff, mypy, import-linter, pre-commit, gitleaks | |
 | CI | GitHub Actions: Ubuntu and Windows × Python 3.12 and 3.13 | |
 
@@ -788,10 +957,10 @@ CareerSeer/
 | M2 | Profile, keyword lock, query planner, `plan` | Lock built from the example CV; plan is deterministic |
 | M3 | Research, Tier A: 7 ATS + 5 board adapters, JSON-LD, ATS pivot, watchlist | Contract tests pass; live canary green |
 | M4 | Verification | Grounding and liveness tests; end-to-end fixture verified |
-| M5 | Scoring and report v1 | **First useful end-to-end run** (a vertical slice) |
+| M5 | Scoring, report v1 and the lead book (§14.2) | **First useful end-to-end run** (a vertical slice); workbook round-trip test |
 | M6 | Clustering | Stability report; market map in the report |
-| M7 | Identification | Oracle tests; Pareto shortlist with explanations |
-| M8 | Tiers B–E, grounded LLM extraction | Budgets and fallbacks proven by fault-injection tests |
+| M7 | Identification, rescore propagation (§11.7), network view (§14.3) | Oracle tests; Pareto shortlist with explanations; view loads the workbook automatically; edits round-trip |
+| M8 | Tiers B–E (JSearch, LinkedIn vendor), scheduler (§14.4), grounded LLM extraction | Budgets and fallbacks proven by fault-injection tests; `schedule install` verified on Windows |
 | M9 | Polish and v0.1.0 release | Docs, example walkthrough, recall benchmark (G1) |
 
 ## 25. Risks
@@ -820,18 +989,24 @@ CareerSeer/
 | D-8 | Relationship data used only in identification | Relationship data in scoring | Keeps fit unbiased |
 | D-9 | Pareto fronts over (score, $\beta$) | A weighted sum | No trade-off weight needed; explains itself |
 | D-10 | Python with uv | — | Ecosystem; lockfile |
+| D-11 | The network view is served by a local launcher, not opened as a bare file | A self-contained HTML that reads the workbook from disk | Browsers block `file://` pages from reading other files, and editing needs a writer. The snapshot fallback keeps double-click working. |
+| D-12 | Ledgers are the source of truth; the workbook is a regenerated view with user columns read back | Excel as the database | Survives a corrupted or locked workbook; keeps judgement as data (principle 2) |
+| D-13 | Rescore propagation by strongest-path shrinkage (§11.7) | Personalised PageRank; label propagation over the whole graph | Local, bounded, and decomposes per rated job, so every adjustment can be explained in one line |
+| D-14 | OS scheduler for recurring runs | A resident daemon | Nothing to keep alive; survives reboots; catches up on missed runs |
+| D-15 | Tier B default JSearch (pay as you go); Tier C LinkedIn default Bright Data, HarvestAPI fallback; never login-based tools | Direct LinkedIn scraping; login-based tools | Cost about $3 a month for daily use; avoids risk to the user's account; vendor-swappable after the Proxycurl precedent |
 
 ## 27. Open questions for the owner
 
 | # | Question | Default if unanswered |
 |---|---|---|
-| Q1 | Which paid providers to enable (JSearch, SerpApi, Brave, Exa, Firecrawl), and what monthly budget? | Tier A only (free) |
-| Q2 | Embeddings: a local CPU model (free, ~100–500 MB download) or an API? | Local |
+| Q1 | ~~Which paid providers to enable?~~ **Answered 7 Dec 2026:** JSearch (Tier B) and a LinkedIn vendor (Tier C), see D-15. Still open: monthly budget cap. | $10 per month across providers |
+| Q2 | Embeddings: a local CPU model (free, ~100–500 MB download) or an API? | TF-IDF by default; a local model as an optional extra |
 | Q3 | Allow LLM use at all (keyword expansion, extraction fallback, cluster labels)? | Off |
 | Q4 | Build the optional contacts layer (LinkedIn data export, local only)? | Yes, opt-in |
 | Q5 | Licence: MIT or Apache-2.0? | MIT |
 | Q6 | Which job markets to test the Tier A adapters against first? | The example profile's (Germany, Netherlands) |
 | Q7 | In $G_\text{profile}$, should the user node connect only to skills, or also to past employers and domains? This changes what "bridge" means. | Skills only |
+| Q8 | Rescore propagation: how far and how fast should one rating travel (hops $h$, prior strength $\kappa$)? | $h = 2$, $\kappa = 1.0$ |
 
 ## 28. Glossary
 

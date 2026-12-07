@@ -6,8 +6,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` to do. References point to [doc
 - [x] Create public repository `KVerder/CareerSeer`
 - [x] Design document v0.1 (`docs/design.md`)
 - [x] Confirm platform API status (LinkedIn, Glassdoor, Indeed: no public job-search APIs) → D-1, §9.3
-- [ ] Owner review of the design document
-- [ ] Owner answers open questions Q1–Q7 (§27)
+- [x] Design v0.2: lead book, scheduled new leads, network view, rescore propagation, provider choices (FR-13–16, D-11–15)
+- [x] Price check: JSearch (pay as you go $0.005/request); LinkedIn vendors (Bright Data primary, HarvestAPI fallback)
+- [~] Owner answers open questions Q1–Q8 (§27); defaults apply meanwhile
 - [ ] Freeze v1.0 scope → design document v1.0
 
 ## M1: Foundations
@@ -49,7 +50,9 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` to do. References point to [doc
 
 ## M5: Scoring and report v1 (first usable vertical slice)
 - [ ] Hard filters, features, rules, breakdowns (§11)
-- [ ] Markdown report, XLSX, `diff`, `explain` (§14)
+- [ ] Markdown report, XLSX, `diff`, `explain` (§14.1)
+- [ ] Ledgers: `leads.jsonl`, `feedback.jsonl`, `edges.jsonl` (§14.2)
+- [ ] Lead book workbook: Leads, Edges, Companies, Runs, How to use; NEW flags; user-column round trip; Excel-lock handling
 - [ ] Golden end-to-end fixture test
 
 ## M6: Clustering
@@ -61,10 +64,14 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` to do. References point to [doc
 - [ ] Pareto shortlist with explanations
 - [ ] Oracle tests (igraph vs networkx) and known-answer graphs
 - [ ] Optional investor and contacts layers (local only)
+- [ ] Rescore propagation: strongest-path influence, shrinkage, per-rating breakdown (§11.7)
+- [ ] Network view: `careerseer view` local server, token, CSP; HTML auto-loads the workbook from its own folder; snapshot fallback; launcher scripts (§14.3)
+- [ ] Editing in the view: edge-strength slider, add/remove links, my-score field; derived runs recompute stages 3–5 offline
 
 ## M8: Extended sources
-- [ ] Tier B aggregators (JSearch, SerpApi), opt-in
-- [ ] Tier C unofficial providers behind `allow_unofficial`
+- [ ] Tier B aggregators (JSearch default, SerpApi), opt-in
+- [ ] Tier C LinkedIn vendors behind `allow_unofficial` (Bright Data primary, HarvestAPI fallback)
+- [ ] Scheduler: `schedule install | status | remove` (Task Scheduler, launchd, cron); run lock; NEW and closed marking (§14.4)
 - [ ] Tier D web search providers with fallback chain
 - [ ] Tier E company enrichment (Companies House, Zefix, websites)
 - [ ] Grounded LLM extraction (optional)
