@@ -693,6 +693,8 @@ No edit is lost.
 
 ### 14.3 The network view
 
+**Visual and interaction design** is specified in [network-view-brief.md](network-view-brief.md). That brief is **normative**: the view must meet its acceptance checklist (§12 of the brief).
+
 **Files.** `leads/CareerSeer-network.html` sits in the same folder as the lead book. A launcher sits next to them: `Open CareerSeer.cmd` on Windows, `.command` on macOS, `.sh` on Linux.
 
 **Why a launcher is needed.** Browsers do not let a page opened from disk (`file://`) read other files on disk. So an HTML file cannot read the workbook next to it by itself. Double-clicking the launcher runs `careerseer view`, which:
