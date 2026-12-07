@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+*.egg-info/
+
+# Secrets (never commit)
+.env
+.env.*
+!.env.example
+
+# Personal data and run outputs (never commit)
+careerseer-data/
+/profile/
+*.lock.yaml
+!examples/**/*.lock.yaml
+contacts*.csv
+Connections.csv
+
+# OS and editors
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+.obsidian/
