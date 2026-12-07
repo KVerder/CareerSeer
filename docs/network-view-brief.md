@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | v1.0, normative for design §14.3 (the builder of the view must meet the acceptance checklist in §12) |
+| **Status** | v1.1, normative for design §14.3 (the block 6 builder must meet the acceptance checklist in §11) |
 | **Date** | 7 December 2026 |
 | **Files** | `leads/CareerSeer-network.html`, served by `careerseer view`; reads `leads/CareerSeer-leads.xlsx` from the same folder |
 
@@ -12,180 +12,235 @@ The reader comes with four questions, in this order:
 
 1. **What's new and worth my time?** NEW, open, high-scoring leads.
 2. **What does the market look like?** Families of similar jobs (clusters) and the roles between them (bridges).
-3. **Why does this job score what it does?** The breakdown, the bridge explanation, and the effect of my own ratings.
-4. **The model is wrong here; let me correct it.** Rescore a job, or change how strongly two jobs are linked, then see the effect.
+3. **Why does this job score what it does?** The breakdown, the bridges, and the effect of my own ratings.
+4. **The model is wrong here; let me correct it.** Rescore a job or change a link, and watch the effect spread.
 
-Every design choice below serves one of these. Anything that serves none of them is left out.
+## 2. Design language
 
-## 2. Structure: slide panels
+**Character: a quiet instrument.**
+- Calm, editorial and precise, closer to a well-made map than a dashboard.
+- Colour is spent on one thing only, cluster identity.
+- Everything else is ink on paper: neutral surfaces, hairlines, generous space.
+- Motion explains cause and effect, never decorates.
 
-The view is one HTML file with **four full-screen panels**. The ← and → keys move between them, with visible previous/next buttons and a counter ("2 / 4"). Arrow keys move panels only when focus is not in an input, slider or select.
+| Element | Rule |
+|---|---|
+| **Surfaces** | Page plane `#f9f9f9` / dark `#0b0b0b`; canvas and drawer `#ffffff` / dark `#191919`. No gradients. No background patterns or textures. |
+| **Ink** | Primary `#191919` / `#efefef` for titles, values and selection. Secondary `#666666` / `#9c9c9c` for labels and meta. Hairlines `#e7e7e7` / `#303030`. |
+| **Colour** | The 8 categorical hues (§4) appear only on nodes, intra-cluster edges and cluster territories. UI chrome is always neutral. |
+| **Type** | `system-ui, -apple-system, "Segoe UI", sans-serif`. Scale: 12 · 13 · 14 · 16 · 20 · 32 px. Weights 400 / 500 / 600. Tabular figures in tables only; the hero score uses proportional figures. |
+| **Spacing** | 4 px base grid: 4 · 8 · 12 · 16 · 24 · 32. The drawer has 24 px padding; filter controls have 8 px gaps. |
+| **Shape** | Cards, inputs and drawer use an 8 px radius; buttons and chips 6 px; tooltips 6 px. Nodes are perfect circles, and lines have round caps and joins. |
+| **Elevation** | Only floating things are lifted: drawer, tooltip, toast, combobox menu. They get a 1 px `--border` plus a soft shadow (`0 4px 16px rgba(0,0,0,.08)`, dark `rgba(0,0,0,.4)`). Everything else is flat. |
+| **Motion** | UI responses take 120–160 ms ease-out. Data changes (size, position, opacity) take 400 ms using `cubic-bezier(.2,.7,.2,1)`. No bounce, no springs, no looping animations. `prefers-reduced-motion` drops everything to instant. |
+| **Density** | At "fit" zoom the graph fills about 85 % of the canvas, with a 32 px inset margin. Labels never overlap (§5.4). |
+| **Themes** | Light and dark are both designed, not inverted. The OS setting is the default, and the header toggle (light / dark / system) wins both ways. |
+
+## 3. Structure: slide panels
+
+The view has **four full-screen panels**. The ← and → keys move between them, with visible previous/next buttons and a counter ("2 / 4"). Arrow keys move panels only when focus is not in a form control and no edge is selected.
 
 | # | Panel | Purpose |
 |---|---|---|
-| 1 | **Network** | The job graph, the detail drawer, editing (§3–§8) |
-| 2 | **Leads** | The table-view twin of the network: every lead in a sortable table. This is required for accessibility. Rows open the same detail drawer. |
-| 3 | **Market map** | One row per cluster: name (top terms), count, median final score, NEW count, remote share, top companies. Horizontal bars for count and median score, one hue (slot 1). |
-| 4 | **Runs** | The run log from the Runs sheet, plus "new since your last visit" (last visit kept in `localStorage`). |
+| 1 | **Network** | The graph, the detail drawer, editing |
+| 2 | **Leads** | Every lead in a sortable, filterable table. Rows open the same drawer. |
+| 3 | **Market map** | One row per cluster, with a colour swatch, name (top terms), count, median final score (bar), NEW count, remote share and top companies |
+| 4 | **Runs** | The run log, plus "new since your last visit" (last visit kept in `localStorage`) |
 
 **Persistent across panels:**
-- the header: title, data timestamp, theme toggle, live/snapshot status;
-- the filter row (§6).
+- the header: title, data timestamp, ● live or snapshot, theme toggle, keyboard-help button;
+- the filter row.
 
-Filters scope all four panels, so the numbers always agree.
-
-## 3. Network panel layout
+Filters scope all four panels.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ CareerSeer · data from 07 Dec 2026 07:02 · ● live        [theme] [? keys] │
+│ CareerSeer · data from 07 Dec 2026 07:02 · ● live       [◐ theme] [?]    │
 ├──────────────────────────────────────────────────────────────────────────┤
-│ [NEW only] [Open only] [Cluster ▾] [Min score ──●──] [Search /]  [Fit]   │  ← one filter row
+│ [NEW only] [Open only] [Clusters ▾] [Min score ──●── 0.55] [Search /] [Fit]│
 ├───────────────────────────────────────────────────────┬──────────────────┤
 │                                                       │ Detail drawer    │
-│                 graph canvas (SVG)                    │ (360 px, opens   │
-│                                                       │  on selection)   │
-│                                                       │                  │
+│                graph canvas (SVG)                     │ 380 px, slides   │
+│                                                       │ in on selection  │
 ├───────────────────────────────────────────────────────┴──────────────────┤
-│ Legend: ● Cluster A  ● Cluster B  ● Cluster C  ○ Other · size = score ·   │
-│ line weight = link strength · ◎ NEW · ⦿ rated by you         ‹ 1 / 4 ›   │
+│ ● Cluster names…  · size = score · line = link strength · ◎ NEW · ⦿ rated │
+│                                                               ‹ 1 / 4 ›  │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-## 4. Visual encoding
+## 4. Colour
 
-| Data | Channel | Rule |
+There are 8 cluster hues, assigned in **fixed order by cluster ID** and stored in the workbook (`cluster_slot`), so a cluster keeps its colour across runs and filters. A 9th cluster or later becomes "Other" (neutral gray).
+
+| Slot | Light | Dark |
 |---|---|---|
-| Cluster (identity) | Node fill hue | **At most 3 coloured clusters** (slots 1–3). All others are "Other", neutral gray. See §5 for why. |
-| Final score (magnitude) | Node **area** | Radius = 4 px + 10 px × √score, so diameter runs from 8 px to 28 px. Area, not radius, is proportional to score. |
-| NEW lead | 2 px outer ring in primary ink, plus a "NEW" entry in tooltip and drawer | Never colour alone |
-| Closed or hard-filtered | Hollow node (surface fill, 1.5 px ring in secondary ink) at 40 % opacity | Kept visible for context, never removed silently |
-| Rated by you (my score set) | Small 3 px dot in primary ink at the node centre | Shows where your corrections sit |
-| Link strength | Edge **stroke width** 0.75–3.5 px (linear in strength), secondary ink at 35–70 % opacity | Gray, never a hue: colour is reserved for clusters |
-| Link edited by you | Primary ink at full opacity, plus a 4 px handle dot at the midpoint | Distinguishable without colour and without dashes |
-| Cluster name | **Direct text label** at each cluster's centroid, in secondary ink, 12 px, medium weight | Every cluster, coloured or "Other", is labelled. Identity is never colour-alone. |
-| Selected node | 3 px focus ring in primary ink; non-neighbours dim to 25 % | |
-| Propagation, on selection | Neighbours that received an adjustment from this node's rating show "+0.05" / "−0.03" labels in primary ink | Labels only for the selected node's neighbourhood. Never a number on every node. |
+| 1 blue | `#257de0` | `#338ced` |
+| 2 orange | `#f47230` | `#e76624` |
+| 3 aqua | `#00b894` | `#00a888` |
+| 4 yellow | `#f2a600` | `#d28e05` |
+| 5 magenta | `#ee7fac` | `#e24d8b` |
+| 6 green | `#008a17` | `#0aac23` |
+| 7 violet | `#6a4ce2` | `#9887ef` |
+| 8 red | `#ec4647` | `#eb6263` |
+| Other | `#c2c2c2` | `#474747` |
 
-**Which clusters get colour.**
-- **Default:** the 3 clusters with the highest median final score at generation time.
-- **The user can pin** different ones from the Cluster filter, up to 3.
-- The pinned set is stored in the workbook (Edges sheet → `cluster_slot` column) and in `localStorage`.
-- **Colour follows the cluster, never its rank.** A filter that hides clusters never repaints the ones that remain.
+- **Text never wears a cluster colour.** Labels stay in the ink colours, next to a coloured swatch or node.
+- **Implementation:** CSS custom properties on `.viz-root`; a dark override under `prefers-color-scheme`; a `[data-theme]` override from the toggle.
 
-## 5. Colour tokens
+## 5. Nodes
 
-Taken from the reference palette. They are validated for this form (every node can be next to every other: the `--pairs all` case).
+### 5.1 Anatomy
 
-**Why only 3 hues.** In a scatter-like graph every pair of colours can meet, and no set of 4 of the 8 reference hues passes the colour-vision floors in both modes. The validator was run on 7 Dec 2026:
-
-| Mode | Set | CVD worst all-pairs ΔE | Normal-vision worst ΔE | Contrast |
-|---|---|---|---|---|
-| Light | `#257de0` `#f47230` `#00b894` | 12.6 (pass, target ≥ 8) | 23.0 (pass, floor 15) | **WARN:** orange 2.88:1, aqua 2.54:1. Relief: cluster names as direct labels plus the Leads table |
-| Dark | `#338ced` `#e76624` `#00a888` | 12.8 (pass) | 19.4 (pass) | Pass (all ≥ 3:1) |
-
-Define tokens as CSS custom properties on `.viz-root`, with a light default, a dark override under `prefers-color-scheme`, and a `[data-theme]` override from the toggle. The toggle wins both ways (reference pattern in the dataviz palette).
-
-| Role | Light | Dark |
+| Part | Encodes | Spec |
 |---|---|---|
-| `--surface-1` (canvas, drawer) | `#ffffff` | `#191919` |
-| `--surface-0` (page plane) | `#f9f9f9` | `#0b0b0b` |
-| `--text-primary` | `#191919` | `#efefef` |
-| `--text-secondary` | `#666666` | `#9c9c9c` |
-| `--series-1` cluster slot 1 (blue) | `#257de0` | `#338ced` |
-| `--series-2` cluster slot 2 (orange) | `#f47230` | `#e76624` |
-| `--series-3` cluster slot 3 (aqua) | `#00b894` | `#00a888` |
-| `--other` (unpinned clusters) | `#c2c2c2` | `#474747` |
-| `--edge` | `#666666` | `#9c9c9c` |
-| `--hairline` | `#e7e7e7` | `#303030` |
-| `--border` | `rgba(11,11,11,0.10)` | `rgba(255,255,255,0.10)` |
-| `--diverge-pos` / `--diverge-neg` / midpoint | `#2370cd` / `#dc3c3d` / `#efefef` | `#338ced` / `#eb6263` / `#383838` |
-| `--status-warning` (banners only) | `#fbb315`, always with icon and label | same |
+| Fill | Cluster | Slot colour |
+| Area | Final score | Radius = 4 + 10·√score px (8–28 px diameter) |
+| Separator ring | — | 1.5 px ring in the surface colour, so overlapping nodes stay separate |
+| NEW ring | Lead first seen in the latest run | 2 px ring in primary ink, 2 px outside the separator |
+| Centre dot | Rated by you | 3 px dot in the surface colour |
+| Hollow | Closed or filtered out by a hard filter | Surface fill, 1.5 px ring in the slot colour, 45 % opacity |
 
-**Rules:**
-- Text never wears a series colour. Values, labels and legend text use the text inks; a coloured mark beside them carries the identity.
-- Status colours appear only in banners (locked workbook, snapshot mode, degraded run), always with an icon and words.
+### 5.2 States and behaviour
 
-**Typeface:** `system-ui, -apple-system, "Segoe UI", sans-serif` everywhere. Tabular figures only in table columns. Proportional figures for the hero score.
-
-## 6. Filter row
-
-There is one filter row, left-aligned above the content, scoping every panel. It holds:
-- **NEW only** and **Open only** toggles (Open only is on by default);
-- the **Cluster** multi-select combobox, which also pins up to 3 coloured clusters;
-- a **Min final score** slider with its numeric value shown;
-- **Search**, matching title and company, with `/` to focus;
-- **Fit**, which resets zoom.
-
-Applying a filter keeps the frame: the previous render holds at reduced opacity, with no layout jump. Positions never change because of a filter. Hidden nodes simply disappear.
-
-## 7. Interaction
-
-| Action | Result |
+| State | Behaviour |
 |---|---|
-| Hover or keyboard-focus a node | Tooltip. **Value first:** final score in bold, then title · company, cluster, location, NEW/closed. The hit target is a transparent circle of at least 24 px. Insert text with `textContent`, never `innerHTML`, because titles are untrusted data. |
-| Click a node, or Enter on a focused node | Selects it: focus ring, dimming of non-neighbours, propagation labels on neighbours, detail drawer opens |
-| Hover an edge | Tooltip: "link strength 0.72 (computed 0.64, set by you)". The hit target is a 12 px-wide invisible stroke. |
-| Click an edge | Drawer switches to edge mode with a strength slider (0–1, step 0.01), numeric input, "reset to computed" and "remove link". Removing sets strength to 0 after a confirm step. |
-| Shift-click node A, then node B | Proposes a new link and opens edge mode with strength 0.5 preset, plus Save and Cancel |
-| Wheel / pinch, or drag on background | Zoom and pan. "Fit" resets. |
-| Esc | Closes the drawer, clears the selection |
-| ← / → | Previous or next panel (outside form controls) |
-| Tab | Moves through nodes in rank order (final score descending) |
+| **Rest** | As anatomy. Title labels follow the label rules (§5.4). |
+| **Hover** | Grows to 1.15× over 120 ms. Its edges rise to full opacity and +0.5 px. The tooltip appears after 80 ms. Nothing else dims. |
+| **Selected** | 3 px primary-ink ring. Neighbours stay full. Everything else fades to 18 % over 160 ms. The selected node's edges switch to primary ink. Labels appear for it and its neighbours. The drawer slides in from the right (160 ms). |
+| **Dragged** | Pointer down plus a move of 4 px or more starts a drag. The node follows the pointer and its edges follow live. On release the position is **pinned**: appended to `ledgers/layout.jsonl` (a fourth append-only ledger, alongside those in design §14.2) and marked with a small pin glyph in the tooltip. Double-click a pinned node to release it back to its computed position, animated over 400 ms. |
+| **Rescored** | See §7. |
+| **NEW, first view** | On the first load after a run, NEW nodes play one 600 ms ring pulse, staggered by rank. It never loops. |
 
-**Edit feedback.** After any edit:
-1. the drawer shows "Saved · recomputing…";
-2. the graph holds at 60 % opacity;
-3. the server appends to the ledger, computes the derived run and rewrites the workbook;
-4. the page reloads the workbook and redraws;
-5. sizes and labels change in place, and positions stay fixed;
-6. a short toast lists what moved, for example "Job X +0.09 from your rating".
+### 5.3 Layout
 
-Undo stays available for the last edit for 30 seconds by posting the previous value.
+- **Computed server-side**, with a seeded force layout plus a cluster-cohesion force. Clusters form territories, and bridge roles settle between them.
+- **Stable across runs.** Existing nodes keep their positions. New nodes are placed at their cluster's centroid, and only the new nodes are relaxed. Daily runs therefore never reshuffle the map.
+- User pins always win.
+- **Territories:** each cluster gets a soft hull (convex hull of its nodes, padded 18 px, corners rounded with a 12 px radius). It is filled with the slot hue at 6 % opacity (dark: 10 %), with no stroke. The cluster name sits above the hull's top edge in 13 px / 600 secondary ink.
 
-## 8. Detail drawer (node mode), top to bottom
+### 5.4 Labels
 
-1. **Title** (links to the posting, opens in a new tab with `rel="noopener noreferrer"`), company, location, NEW / closed badge with words.
-2. **Final score**, the hero number (proportional figures, 32 px), with "base 0.71 + network +0.04" beneath it in secondary ink.
-3. **My score:** numeric input (0–1) and slider. **My status:** select (interested · applied · interviewing · rejected · not for me). **Notes:** textarea. Each saves on change.
-4. **Why this score.** Horizontal bars, one per feature contribution, sorted by size, in one hue (slot 1), with value labels at the bar end. Then the rule adjustments as signed rows.
-5. **Network adjustment.** One diverging bar per rated job that contributed (positive in `--diverge-pos`, negative in `--diverge-neg`, zero line at the midpoint): "+0.089 from your rating of Job A (link 0.80)".
-6. **Bridges.** The skill-area pairs this role bridges (§13 of the design), as text chips with β values.
-7. **Evidence.** Liveness ("open, checked 07 Dec 07:02 via ATS"), and source links.
+- Job titles appear (truncated at 30 characters with an ellipsis) for:
+  - the top 12 nodes by final score;
+  - the selected node and its neighbours;
+  - the hovered node.
+- A label sits to the right of its node, or to the left if that is the free side. Labels have a 2 px halo in the surface colour.
+- **Collisions:** labels are placed greedily in priority order (selected > hovered > score). A label that would overlap one already placed is skipped.
+- **Semantic zoom:**
 
-## 9. States
+  | Zoom | What shows |
+  |---|---|
+  | Below 0.6× | Hulls, cluster names and nodes only |
+  | 0.6–1.5× | Rules above |
+  | Above 1.5× | All titles that fit |
 
-| State | What the reader sees |
+## 6. Edges
+
+### 6.1 Anatomy
+
+| Part | Encodes | Spec |
+|---|---|---|
+| Width | Link strength | 0.75–3.5 px, linear in strength |
+| Colour, inside a cluster | Belongs to a family | Slot hue at 30 % opacity |
+| Colour, across clusters | **Bridge link** | Primary ink at 45 % opacity. Bridges are deliberately the darkest lines on the map. |
+| Edited by you | Your judgement | Full-opacity primary ink, plus a 5 px midpoint handle (surface fill, 1.5 px ink ring) |
+| Drawing | — | Straight lines with round caps, drawn beneath nodes. Ends stop at the node edge. |
+| Level of detail | — | Above 1,200 visible edges, links weaker than 0.3 are hidden until zoom passes 1.5×; the legend shows "n weak links hidden" |
+
+### 6.2 Behaviour
+
+| Action | Behaviour |
 |---|---|
-| Live (served by launcher) | "● live" in the header; polling every 5 s |
-| Snapshot (HTML opened directly) | Warning banner with icon: "Snapshot from 07 Dec 2026 07:02. Open with 'Open CareerSeer' for live data and editing." Editing controls are disabled, with the reason as tooltip text. |
-| Workbook locked by Excel | Warning banner: "Your edits are saved. Close the workbook in Excel to refresh it." Editing stays enabled. |
-| Degraded last run | Banner naming the sources that were missing |
-| Empty (no leads match filters) | Centred message with a "Clear filters" button |
-| Load error | Plain message with the error and the file path checked, no stack trace |
+| **Hover** | 12 px invisible hit stroke. The edge thickens +1 px and its two end nodes lift (1.1×). Tooltip: "link 0.72 · computed 0.64 · set by you". |
+| **Click** | Selects the edge: primary ink, endpoints ringed, everything else faded to 18 %. The drawer switches to **edge mode**. |
+| **Adjust** | Three ways: the drawer slider (0–1, step 0.01); the mouse wheel over the selected edge (±0.02 per notch); the keys `[` and `]` (±0.05). The line thickness previews live. Changes commit 400 ms after the last input, then propagate (§7). |
+| **Reset** | "Reset to computed" in the drawer. The edge animates back to the computed width, and the handle disappears. |
+| **Remove** | "Remove link" in the drawer, or Delete with the edge selected. The edge fades out over 200 ms, with **Undo** in a toast for 30 s. Removed links are kept in the ledger. A "show removed links" toggle draws them as 1 px dotted secondary-ink lines (the only dotted lines in the view). |
+| **Create** | Shift-drag from node A: a rubber-band line follows the pointer, and valid targets lift as it passes them. Release on node B to create the link at strength 0.5 and open edge mode for fine-tuning. Release on empty canvas to cancel. |
 
-## 10. Accessibility
+## 7. Rescoring and propagation: behaviour
 
-- Identity is never colour-alone: cluster names are direct labels, the legend is always shown, and NEW, closed and rated have shape or ring encodings.
-- The Leads panel is the full table-view equivalent of the graph.
-- Every interactive element is reachable by keyboard, with visible focus rings in primary ink.
-- Under `forced-colors`, node fills fall back to system colours, and clusters remain identifiable by label.
-- `prefers-reduced-motion` disables transitions.
+This makes §11.7 of the design visible. Correcting the model should feel like dropping a stone in water.
 
-## 11. Performance and determinism
+1. **Edit.** You set *my score* in the drawer (number input plus slider) or in the Leads table.
+2. **Commit.** 400 ms after the last change, the drawer shows "Saved · recomputing…". The graph holds at 70 % opacity without moving.
+3. **Ripple.** When the derived run returns:
+   - **The rated node:** a 1 px ring expands from it over 500 ms and fades. Its size animates to the new score.
+   - **Neighbours one link away:** they animate their size changes 150 ms later.
+   - **Neighbours two links away:** 150 ms after that.
+   - **Floating delta labels** ("+0.09", in primary ink with a surface halo) rise 8 px above each adjusted node and fade after 3 s.
+   - **Carrying edges:** the edges that carried influence pulse once to full opacity along the path.
+4. **Toast.** It lists what moved ("6 jobs adjusted · largest +0.09 Job X"), with **Undo** for 30 s.
+5. **Inspect.** Selecting any adjusted node shows its contributions in the drawer as diverging bars, each with a sentence such as "+0.089 from your rating of Job A · link 0.80". Positive bars are blue `#2370cd` / `#338ced`, negative red `#dc3c3d` / `#eb6263`, and the zero line is gray.
 
-- **Size:** SVG up to about 2,500 nodes and 25,000 edges. Above 1,000 edges visible, edges below strength 0.3 are hidden until zoomed in; the legend says so, with a count.
-- **Positions:** computed server-side with a seeded force layout and stored in the workbook, so the picture is identical every time. The page never runs a random layout.
-- **No external resources:** the strict Content-Security-Policy is `default-src 'self'`. There are no fonts, CDNs or analytics.
+**Positions never change** because of a rescore or edge edit. Only sizes, labels and opacities do.
 
-## 12. Acceptance checklist (for the block 6 builder and reviewers)
+## 8. Detail drawer
+
+**Node mode, top to bottom:**
+1. **Title**, linking to the posting in a new tab (`rel="noopener noreferrer"`). Below it: company · location, and NEW / closed chips.
+2. **Final score**, the hero number at 32 px / 600, with "base 0.71 + network +0.04" beneath in secondary ink.
+3. **Your input:**
+   - *my score*: number input plus slider;
+   - *status*: interested · applied · interviewing · rejected · not for me;
+   - *notes*.
+
+   Each saves on change.
+4. **Why this score:** contribution bars sorted by size, in the node's cluster hue at 80 %, with values at the bar ends. Then rule adjustments as signed text rows.
+5. **Network adjustment:** the diverging bars described in §7.
+6. **Bridges:** chips for the skill-area pairs this role bridges, with β.
+7. **Evidence:** liveness ("open · checked 07 Dec 07:02 via ATS") and source links.
+
+**Edge mode:**
+- the two job titles, each with its cluster swatch;
+- strength (hero number) with "computed 0.64" beneath;
+- the slider;
+- Reset and Remove;
+- "jobs affected by this link": the rated jobs whose influence travels through it.
+
+## 9. Tooltips, filters and keyboard
+
+**Tooltips:**
+- **Value first:** final score in bold, then title, company, cluster swatch and name, NEW or closed.
+- Text is inserted with `textContent` only, because titles are untrusted data.
+- They follow the pointer with a 12 px offset and flip at the viewport edges.
+
+**Filters** sit in one row: NEW only, Open only (on by default), Clusters (multi-select with swatches), Min score (slider with value), Search (`/` to focus), and Fit.
+- A filter never moves a node. Filtered-out nodes and their edges fade out over 160 ms.
+
+**Keyboard:**
+
+| Key | Action |
+|---|---|
+| Tab | Moves through nodes by rank |
+| Enter | Selects |
+| Esc | Clears the selection |
+| `[` `]` | Adjust the selected edge |
+| Delete | Removes the selected edge |
+| ← → | Panels |
+| `/` | Search |
+| `?` | Shows the shortcuts |
+
+## 10. States
+
+| State | What you see |
+|---|---|
+| Live | "● live" in the header; the page polls the workbook every 5 s and redraws in place when it changes |
+| Snapshot (HTML opened directly) | A neutral banner: "Snapshot from 07 Dec 2026 07:02 · open with 'Open CareerSeer' for live data and editing". Edit controls are disabled, and their tooltips say why. |
+| Workbook open in Excel | A banner: "Your edits are saved · close the workbook in Excel to refresh it". Editing continues. |
+| Degraded last run | A banner naming the sources that were missing |
+| Empty | A centred message with a "Clear filters" button |
+| Load error | A plain message with the file path checked; no stack trace |
+
+## 11. Acceptance checklist (block 6)
 
 - [ ] Opening via the launcher shows the graph from `./CareerSeer-leads.xlsx` with no user action. Opening the HTML directly shows the snapshot banner.
-- [ ] At most 3 coloured clusters; all others gray; every cluster has a direct label; colours survive filtering unchanged.
-- [ ] Node area ∝ score; NEW ring; closed hollow; rated dot; edited edges distinguishable without colour.
-- [ ] Tooltips are value-first, use `textContent` only, have ≥ 24 px node hit targets, and also work on keyboard focus.
-- [ ] Rescore and edge edits round-trip: ledger → derived run → workbook → redraw with positions unchanged. A toast reports the change. Undo works for 30 s.
-- [ ] Locked-workbook, snapshot, degraded, empty and error states render as in §9.
-- [ ] Light and dark themes: OS setting respected; toggle overrides both ways; tokens exactly as in §5.
-- [ ] The four panels navigate with ← / →, not while typing; the Leads panel is a complete table view.
-- [ ] No request leaves `127.0.0.1` (CSP verified in a test); all writes require the session token.
+- [ ] Cluster colours: 8 hues in fixed slot order plus Other, stable across runs and filters; territories and cluster names drawn.
+- [ ] Nodes: area ∝ score; NEW ring with a one-time pulse; rated centre dot; closed hollow; hover lift; selection fade; drag-to-pin persisted, and double-click to unpin.
+- [ ] Edges: width ∝ strength; intra-cluster tinted; bridges in ink; edited edges have a handle; wheel, `[` `]` and slider adjust with live preview; Shift-drag creates; Delete removes with Undo.
+- [ ] Rescore ripple runs in the order of §7. Positions are unchanged after edits, and the toast and Undo work.
+- [ ] The layout is stable across runs: existing nodes don't move; new nodes enter at their cluster centroid.
+- [ ] Labels never overlap; semantic zoom thresholds apply.
+- [ ] Light and dark themes both follow §2 and §4; the toggle overrides the OS setting both ways.
+- [ ] The four panels navigate with ← and →, but not while typing or with an edge selected.
+- [ ] All states in §10 render. No request leaves `127.0.0.1` (CSP tested), and every write needs the session token.
