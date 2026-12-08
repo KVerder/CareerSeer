@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | v1.1, normative (v1.1 aligns C1 with design v0.3: expired leads and re-checks). Parallel workstreams build against these interfaces (see [agents/README.md](agents/README.md)). |
+| **Status** | v1.2, normative (v1.1 aligned C1 with design v0.3: expired leads and re-checks; v1.2 adds the optional C2 `lookup` for re-checks). Parallel workstreams build against these interfaces (see [agents/README.md](agents/README.md)). |
 | **Date** | 8 December 2026 |
 | **Changes** | Only agent A (the lead) changes this file. Proposals go in a workstream's `HANDOFF` under "Questions for A". |
 
@@ -110,6 +110,28 @@ class Source(Protocol):
     def plan(self, lock: KeywordLock, prefs: Preferences) -> list[Query]: ...
     def fetch(self, query: Query, gateway: Gateway) -> Iterator[Response]: ...
     def parse(self, response: Response) -> Iterator[RawPosting]: ...
+
+# Optional capability: re-checking one earlier lead (design §14.4, step 3 of the re-check).
+Liveness = Literal["listed", "gone", "unknown"]
+
+@dataclass(frozen=True, slots=True)
+class LeadRef:
+    posting_id: str
+    source_ref: str | None           # the source's own ID, as stored at first sight
+    url: str
+    title: str
+    company_name: str
+
+@dataclass(frozen=True, slots=True)
+class LookupResult:
+    posting_id: str
+    liveness: Liveness               # "unknown" = could not decide (fetch failed, budget spent)
+    evidence: str                    # one line, e.g. "HTTP 404", "absent from source", "valid_through 2026-11-30 < as_of"
+    doc_id: str | None               # stored response that decided it; None when liveness is "unknown"
+
+@runtime_checkable
+class SupportsLookup(Protocol):
+    def lookup(self, lead: LeadRef, gateway: Gateway) -> LookupResult: ...
 ```
 
 **Rules:**
@@ -117,6 +139,11 @@ class Source(Protocol):
 - **Requests.** All network goes through `gateway.fetch(HttpRequest(provider=source.name, ...))`. Secrets appear only via `AuthSpec` or `{secret:<name>}` placeholders, never in code or fixtures.
 - **Fixtures.** Use `tests/fixtures/sources/<name>/` with recorded synthetic responses shaped like the real API, replayed through the existing scripted transport (`careerseer.testing.transport`).
 - **Unofficial sources.** When `requires_opt_in=True`, the planner returns no queries unless `sources.<name>.allow_unofficial: true` is set. Every posting from such a source keeps `source` = its name, so reports can flag it.
+- **Lookup (optional).** Tier B and C sources that can fetch a single posting implement `SupportsLookup`. ATS and board sources need not, because the re-check covers them by board membership and URL fetch (design §14.4, steps 1–2).
+  - `lookup` never raises for network or budget failures; it returns `liveness="unknown"`. It returns `"gone"` only on positive evidence: a not-found from the source, or `valid_through` before the run's `as_of`. Absence from search results is not evidence.
+  - **Budget.** A calls `lookup` with a gateway scoped to the `recheck` budget, so lookups never spend the research budget. Requests keep `provider=source.name`, so auth and circuit breakers are shared with research.
+  - **Determinism.** Lookups go through the gateway like any request, so replay gives the same `LookupResult`.
+  - **Tests.** Fixtures for listed, gone (404 and expired `valid_through`) and unknown (5xx, budget exhausted), plus a test that a source without `lookup` is skipped by the re-check.
 - **Stub until B3 lands.** Consumer C copies the signatures above into `careerseer/sources/base.py` *on its own branch* if `main` has none yet. At merge, A keeps one copy; the signatures must already match.
 
 ---
