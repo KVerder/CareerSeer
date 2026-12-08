@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shlex
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, NoReturn
 
 import typer
 from pydantic import ValidationError
@@ -35,7 +35,7 @@ def _spec(ctx: typer.Context, every: str | None, at: str | None) -> ScheduleSpec
         raise ConfigError(str(exc)) from exc
 
 
-def _report_error(error: CareerSeerError) -> None:
+def _report_error(error: CareerSeerError) -> NoReturn:
     typer.echo(f"error: {error}", err=True)
     raise typer.Exit(int(error.exit_code)) from error
 
@@ -100,8 +100,10 @@ def remove(
 ) -> None:
     """Remove the recurring run."""
     del ctx
-    backend = default_backend()
-    commands = backend.remove(dry_run=dry_run)
+    try:
+        commands = default_backend().remove(dry_run=dry_run)
+    except CareerSeerError as exc:
+        _report_error(exc)
     if dry_run:
         for command in commands:
             typer.echo("Command: " + shlex.join(command))
