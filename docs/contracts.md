@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | v1.0, normative. Parallel workstreams build against these interfaces (see [agents/README.md](agents/README.md)). |
+| **Status** | v1.1, normative (v1.1 aligns C1 with design v0.3: expired leads and re-checks). Parallel workstreams build against these interfaces (see [agents/README.md](agents/README.md)). |
 | **Date** | 8 December 2026 |
 | **Changes** | Only agent A (the lead) changes this file. Proposals go in a workstream's `HANDOFF` under "Questions for A". |
 
@@ -20,7 +20,7 @@ Every write takes the advisory lock `ledgers/.lock`. `seq` increases by 1 per le
 
 | Ledger | Fields |
 |---|---|
-| `leads.jsonl` (owner A) | `seq`, `at`, `run_id`, `posting_id`, `event` (`seen` · `closed` · `reopened`), `status` (`open` · `closed`) |
+| `leads.jsonl` (owner A) | `seq`, `at`, `run_id`, `posting_id`, `event` (`seen` · `checked` · `expired` · `reopened`), `status` (`open` · `expired`), `method` (`ats` · `url` · `source` · `valid_through`; `null` for `seen`). A failed check writes nothing, so `last_checked` does not advance (design §14.4) |
 | `feedback.jsonl` | `seq`, `at`, `source`, `posting_id`, `field` (`my_score` · `my_status` · `notes`), `value` (`my_score`: number in [0,1] or `null` = cleared; `my_status`: `interested` · `applied` · `interviewing` · `rejected` · `not_for_me` · `null`; `notes`: string) |
 | `edges.jsonl` | `seq`, `at`, `source`, `a`, `b` (posting IDs with `a < b`), `op` (`set` · `add` · `remove` · `reset`), `strength` (number in (0,1] for `set`/`add`, `null` otherwise) |
 | `layout.jsonl` | `seq`, `at`, `source`, `posting_id`, `kind` (`pin` · `unpin` · `derived`), `x`, `y` (numbers, `null` for `unpin`), `edit_seq` (the `edges.jsonl` seq that caused a `derived` move, else `null`) |
@@ -39,12 +39,12 @@ Every write takes the advisory lock `ledgers/.lock`. `seq` increases by 1 per le
 
 | Sheet | Columns |
 |---|---|
-| **Leads** | `posting_id` (hidden) · `new` · `status` · `first_seen` · `last_seen` · `title` · `company` · `company_id` (hidden) · `location` · `remote` · `url` · `cluster_id` · `cluster_name` · `cluster_slot` (1–8, 0 = Other) · `base_score` · `network_adjustment` · `final_score` · `bridge_beta` · `rank` · `x` · `y` · `pinned` · `my_score` *user* · `my_status` *user* · `notes` *user* |
+| **Leads** | `posting_id` (hidden) · `new` · `status` (`open` · `expired`) · `first_seen` · `last_seen` · `last_checked` · `expired_on` · `title` · `company` · `company_id` (hidden) · `location` · `remote` · `url` · `cluster_id` · `cluster_name` · `cluster_slot` (1–8, 0 = Other) · `base_score` · `network_adjustment` · `final_score` · `bridge_beta` · `rank` · `x` · `y` · `pinned` · `my_score` *user* · `my_status` *user* · `notes` *user* |
 | **Edges** | `a` · `b` · `computed_strength` · `my_strength` *user* (blank = computed, 0 = removed) · `strength` (effective) · `kind` (`intra` · `bridge`) · `edited` |
 | **Clusters** | `cluster_id` · `name` · `slot` · `size` · `median_final_score` · `new_count` · `remote_share` · `top_companies` |
 | **Breakdown** | `posting_id` · `kind` (`feature` · `rule` · `propagation` · `bridge` · `evidence`) · `name` · `value` · `weight` · `contribution` · `detail` (long format; one row per drawer line) |
 | **Companies** | `company_id` · `name` · `open_roles` · `best_final_score` · `watchlist` · `claims` |
-| **Runs** | `run_id` · `as_of` · `mode` · `status` · `new` · `closed` · `sources` · `budget_spent` · `parent_run_id` (derived runs) |
+| **Runs** | `run_id` · `as_of` · `mode` · `status` · `new` · `expired` · `reopened` · `unchecked` · `sources` · `budget_spent` · `parent_run_id` (derived runs) |
 | **Meta** | `key` · `value`, with rows `schema_version` (= `1`), `generated_at`, `run_id`, `workspace_id` |
 | **How to use** | Free text |
 
