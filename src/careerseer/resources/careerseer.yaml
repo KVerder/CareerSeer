@@ -1,0 +1,54 @@
+# careerseer.yaml: CareerSeer configuration (design section 17).
+#
+# Unknown keys and duplicate keys are errors. Check this file with `careerseer config check`.
+# Secrets never go here: set them as environment variables (CAREERSEER_ADZUNA_APP_KEY, ...)
+# or in a git-ignored .env file next to this file.
+
+version: 1
+
+# Where runs, the response store, ledgers and your profile live. Relative paths are resolved
+# against this file's folder. Keep it out of any public repository.
+workspace: careerseer-data
+
+# Folder for the lead book and the network view; default: <workspace>/leads.
+# It can sit anywhere, for example inside a notes vault.
+leads_dir: null
+
+# Seed for every random draw (retry jitter, clustering, layout). Same seed, same results.
+seed: 0
+
+# Source providers. Budgets are per run; a run that hits one completes as "degraded".
+# cost_per_request is in your provider's credits (for JSearch pay-as-you-go: US dollars).
+providers:
+  greenhouse: { enabled: true, budget: { requests: 500 } }
+  lever: { enabled: true, budget: { requests: 500 } }
+  ashby: { enabled: true, budget: { requests: 500 } }
+  adzuna: { enabled: false, budget: { requests: 100 } }
+  jsearch: { enabled: false, budget: { requests: 25, credits: 0.5 }, cost_per_request: 0.005 }
+
+# Fallback chains per capability, tried in order.
+fallbacks: {}
+
+gateway:
+  timeout_s: 30
+  max_attempts: 5
+  default_min_interval_s: 1.0
+  host_min_interval_s: {}
+
+scoring:
+  weights:
+    skill: 0.30
+    semantic: 0.20
+    title: 0.15
+    domain: 0.15
+    location: 0.10
+    seniority: 0.05
+    recency: 0.05
+  rules: []
+
+clustering: { k: 10, min_cosine: 0.3, resolution: 1.0, stability_seeds: 10 }
+identification: { shortlist_size: 25 }
+propagation: { hops: 2, kappa: 1.0 }
+
+# Recurring runs for new leads (`careerseer schedule install`).
+schedule: { every: 1d, at: "07:00" }

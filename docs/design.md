@@ -7,6 +7,7 @@
 | **Owner** | @KVerder |
 | **Scope** | v1.0: command-line tool, single user, local-first |
 | **Tracking** | [JOBLIST.md](../JOBLIST.md) |
+| **Interface contracts** | [contracts.md](contracts.md), normative: block B3 implements C2, block B4 implements C1, block B5 implements C4. Team split: [agents/README.md](agents/README.md). |
 
 **Reading guide.** Sections 1–5 cover what and why. Sections 6–14 describe the system stage by stage. Sections 15–20 cover the guarantees that cut across stages. Sections 21–29 cover delivery. Requirement IDs (`FR-`, `NFR-`) and decision IDs (`D-`) are referenced from the job list.
 
@@ -694,6 +695,8 @@ The workbook is regenerated from them, so a corrupted or deleted workbook loses 
 No edit is lost.
 
 ### 14.3 The network view
+
+**Visual and interaction design** is specified in [network-view-brief.md](network-view-brief.md). That brief is **normative**: the view must meet its acceptance checklist (§12 of the brief).
 
 **Files.** `leads/CareerSeer-network.html` sits in the same folder as the lead book. A launcher sits next to them: `Open CareerSeer.cmd` on Windows, `.command` on macOS, `.sh` on Linux.
 

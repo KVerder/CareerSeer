@@ -1,0 +1,16 @@
+# profile/preferences.yaml: fictional example (design section 17). Replace with your own.
+titles: [Product Analyst, Data Analyst, Operations Researcher]
+seniority: [junior, mid]
+locations:
+  - { place: Berlin, tier: 1.0 }
+  - { place: Amsterdam, tier: 0.8 }
+  - { place: Remote (EU), tier: 0.6 }
+work_authorisation: [EU]
+languages: { de: native, en: fluent, es: A2 }
+domains:
+  logistics: 1.0
+  health-tech: 0.7
+exclude:
+  sectors: [gambling]
+  org_types: [university, public-body]
+salary_floor: { amount: 55000, currency: EUR, period: year }

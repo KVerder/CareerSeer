@@ -1,0 +1,214 @@
+[project]
+name = "careerseer"
+version = "0.0.1"
+description = "From a CV to a verified, explained shortlist of job opportunities: deterministic, private and network-aware."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "KVerder" }]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
+dependencies = [
+    "httpx>=0.27",
+    "numpy>=2.1",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "ruamel.yaml>=0.18.6",
+    "tldextract>=5.1",
+    "typer>=0.12",
+]
+
+[project.urls]
+Homepage = "https://github.com/KVerder/CareerSeer"
+Design = "https://github.com/KVerder/CareerSeer/blob/main/docs/design.md"
+
+[project.scripts]
+careerseer = "careerseer.cli:main"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.112",
+    "import-linter>=2.1",
+    "mypy>=1.13",
+    "pre-commit>=4.0",
+    "pytest>=8.3",
+    "pytest-cov>=6.0",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/careerseer"]
+
+# --------------------------------------------------------------------------- ruff
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+# Code blocks in Markdown are illustrative and laid out for reading, not formatted.
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "D", "UP", "B", "A", "C4", "DTZ", "PIE", "PT", "RET",
+    "SIM", "TID", "ARG", "PTH", "PGH", "PERF", "RUF", "T20", "FBT003", "ISC", "BLE",
+]
+ignore = [
+    "D105", # magic methods document themselves
+    "D107", # __init__ is documented on the class
+    "D203", # conflicts with D211
+    "D213", # conflicts with D212
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-tidy-imports]
+ban-relative-imports = "all"
+
+# Determinism contract, design section 15: time and randomness come only from RunContext.
+# The two shell modules careerseer/system.py and careerseer/rng.py are the only exceptions.
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.now".msg = "Use RunContext.as_of or an injected Clock (design section 15)."
+"datetime.datetime.utcnow".msg = "Use RunContext.as_of or an injected Clock (design section 15)."
+"datetime.datetime.today".msg = "Use RunContext.as_of or an injected Clock (design section 15)."
+"datetime.date.today".msg = "Use RunContext.as_of or an injected Clock (design section 15)."
+"time.time".msg = "Use an injected Clock (design section 15)."
+"time.time_ns".msg = "Use an injected Clock (design section 15)."
+"time.monotonic".msg = "Use an injected Clock (design section 15)."
+"time.perf_counter".msg = "Use an injected Clock (design section 15)."
+"time.sleep".msg = "Use an injected Clock (design section 15)."
+"random".msg = "Use RunContext.rng(namespace) (design section 15)."
+"numpy.random".msg = "Use RunContext.rng(namespace) (design section 15)."
+"uuid.uuid1".msg = "Derive IDs from content hashes (design section 7.1)."
+"uuid.uuid4".msg = "Derive IDs from content hashes (design section 7.1)."
+"os.urandom".msg = "Use RunContext.rng(namespace) (design section 15)."
+
+[tool.ruff.lint.per-file-ignores]
+"src/careerseer/system.py" = ["TID251"]
+"src/careerseer/rng.py" = ["TID251"]
+"tests/**" = ["D", "TID251", "ARG", "PLR2004"]
+
+# --------------------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unreachable = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+plugins = ["pydantic.mypy"]
+files = ["src", "tests"]
+mypy_path = "src"
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
+
+# --------------------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "-ra",
+    "--cov=careerseer",
+    "--cov-branch",
+    "--cov-report=term-missing:skip-covered",
+    "--cov-fail-under=90",
+]
+xfail_strict = true
+filterwarnings = ["error"]
+markers = ["slow: tests that start subprocesses"]
+
+[tool.coverage.run]
+branch = true
+source = ["careerseer"]
+omit = ["*/careerseer/__main__.py"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "^\\s*\\.\\.\\.$",
+    "if __name__ == .__main__.:",
+]
+
+# --------------------------------------------------------------------------- import-linter
+[tool.importlinter]
+root_package = "careerseer"
+include_external_packages = false
+
+[[tool.importlinter.contracts]]
+id = "d8-relationship-data"
+name = "D-8: only identification may read relationship data"
+type = "forbidden"
+source_modules = [
+    "careerseer.score",
+    "careerseer.verify",
+    "careerseer.cluster",
+    "careerseer.profile",
+    "careerseer.sources",
+    "careerseer.extract",
+    "careerseer.gateway",
+    "careerseer.store",
+]
+forbidden_modules = ["careerseer.relationships"]
+
+[[tool.importlinter.contracts]]
+id = "pure-scoring"
+name = "Scoring is pure: no network, no storage, no runner"
+type = "forbidden"
+source_modules = ["careerseer.score"]
+forbidden_modules = ["careerseer.gateway", "careerseer.store", "careerseer.runner", "careerseer.cli"]
+
+[[tool.importlinter.contracts]]
+id = "layers"
+name = "Functional core, imperative shell"
+type = "layers"
+layers = [
+    "careerseer.cli",
+    "careerseer.runner",
+    "careerseer.gateway",
+    "careerseer.store",
+    "careerseer.workspace",
+    "careerseer.context",
+    "careerseer.config",
+    "careerseer.models",
+]
+containers = []
+
+[[tool.importlinter.contracts]]
+id = "core-has-no-shell"
+name = "Core helpers never import the shell"
+type = "forbidden"
+source_modules = [
+    "careerseer.canonical",
+    "careerseer.hashing",
+    "careerseer.ids",
+    "careerseer.urls",
+    "careerseer.models",
+    "careerseer.context",
+    "careerseer.budget",
+]
+forbidden_modules = [
+    "careerseer.system",
+    "careerseer.cli",
+    "careerseer.gateway",
+    "careerseer.store",
+    "careerseer.runner",
+]
