@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.client
 import io
 import json
+import os
 import threading
 import time
 from collections.abc import Mapping
@@ -369,3 +370,131 @@ def test_edit_payload_validation(workspace: Workspace) -> None:
         server.httpd.server_close()
         thread.join(timeout=2)
         server.watcher.stop()
+
+
+class _RaisingService(FakeService):
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self.error = error
+
+    def apply_edits(self, workspace: Workspace, edits: Any, *, source: str) -> Any:
+        raise self.error
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (ValueError("unknown posting_id 'p_missing'"), 400),
+        (KeyError("my_score"), 500),
+        (OSError("disk full"), 503),
+    ],
+)
+def test_service_failures_always_get_a_json_response(
+    workspace: Workspace, error: Exception, status: int
+) -> None:
+    server = _server(workspace, _RaisingService(error))
+    thread = threading.Thread(target=server.httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        body = json.dumps([{"kind": "rescore", "posting_id": "p_missing", "score": 0.5}])
+        code, headers, payload = _request(
+            server, "POST", "/api/edits", headers={TOKEN_HEADER: "test-token"}, body=body
+        )
+        assert code == status
+        assert "error" in json.loads(payload)
+        assert ("Cache-Control", "no-store") in headers
+    finally:
+        server.httpd.shutdown()
+        server.httpd.server_close()
+        thread.join(timeout=2)
+        server.watcher.stop()
+
+
+def test_watcher_survives_a_half_saved_workbook(workspace: Workspace) -> None:
+    """openpyxl raises BadZipFile/KeyError while Excel is mid-save; the thread must live on."""
+    import zipfile
+
+    class HalfSavedOnce(FakeService):
+        def import_workbook_edits(self, current_workspace: Workspace) -> dict[str, Any] | None:
+            self.import_calls += 1
+            if self.import_calls == 1:
+                raise zipfile.BadZipFile("File is not a zip file")
+            return None
+
+    service = HalfSavedOnce()
+    server = _server(workspace, service)
+    changed = threading.Event()
+    server.watcher.on_change = changed.set
+    server.watcher.interval = 0.02
+    server.watcher.start()
+    try:
+        time.sleep(0.03)
+        (workspace.leads / WORKBOOK_FILENAME).touch()
+        assert changed.wait(1)
+        assert service.import_calls == 2
+    finally:
+        server.watcher.stop()
+        server.httpd.server_close()
+
+
+def test_watcher_gives_up_on_a_bad_file_until_it_changes_again(workspace: Workspace) -> None:
+    class AlwaysBroken(FakeService):
+        def import_workbook_edits(self, current_workspace: Workspace) -> dict[str, Any] | None:
+            self.import_calls += 1
+            if self.import_calls <= 3:
+                raise KeyError("Leads")
+            return None
+
+    service = AlwaysBroken()
+    server = _server(workspace, service)
+    server.watcher.max_retries = 3
+    changed = threading.Event()
+    server.watcher.on_change = changed.set
+    server.watcher.interval = 0.02
+    server.watcher.start()
+    try:
+        time.sleep(0.03)
+        (workspace.leads / WORKBOOK_FILENAME).touch()
+        deadline = time.monotonic() + 1
+        while service.import_calls < 3 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.1)
+        # Three failed attempts, then it waits for the file to change instead of spinning.
+        assert service.import_calls == 3
+        assert not changed.is_set()
+        assert server.watcher._thread is not None
+        assert server.watcher._thread.is_alive()
+
+        path = workspace.leads / WORKBOOK_FILENAME
+        stat = path.stat()
+        os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+        assert changed.wait(1)
+        assert service.import_calls == 4
+    finally:
+        server.watcher.stop()
+        server.httpd.server_close()
+
+
+def test_watcher_survives_a_failing_page_refresh(workspace: Workspace) -> None:
+    service = FakeService()
+    server = _server(workspace, service)
+    calls: list[int] = []
+
+    def refresh() -> None:
+        calls.append(1)
+        if len(calls) == 1:
+            raise KeyError("Clusters")
+
+    server.watcher.on_change = refresh
+    server.watcher.interval = 0.02
+    server.watcher.start()
+    try:
+        time.sleep(0.03)
+        (workspace.leads / WORKBOOK_FILENAME).touch()
+        deadline = time.monotonic() + 1
+        while len(calls) < 2 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert len(calls) == 2
+    finally:
+        server.watcher.stop()
+        server.httpd.server_close()

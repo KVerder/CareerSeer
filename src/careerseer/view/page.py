@@ -89,7 +89,12 @@ def render(model: Mapping[str, Any]) -> str:
         sort_keys=True,
         separators=(",", ":"),
         allow_nan=False,
-    ).replace("</", "<\\/")
+    )
+    # Escape every "<", ">" and "&" (they only occur inside JSON strings). Escaping just "</"
+    # is not enough: a scraped title containing "<!--<script>" puts the HTML tokenizer into
+    # its double-escaped state, the closing </script> no longer ends the data block, and
+    # the page script is swallowed.
+    snapshot = snapshot.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     style = (STATIC_DIR / "style.css").read_text(encoding="utf-8")
     script = _script_bundle()
     return f"""<!doctype html>

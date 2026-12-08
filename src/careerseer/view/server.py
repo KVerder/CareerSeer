@@ -222,6 +222,15 @@ def _handler_type() -> type[BaseHTTPRequestHandler]:
             except (CareerSeerError, RuntimeError, OSError) as exc:
                 self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
                 return
+            except ValueError as exc:
+                # The service rejects edits it cannot apply (unknown posting, bad edge).
+                self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+                return
+            except Exception:  # noqa: BLE001 - the browser must always get an answer.
+                self._send_json(
+                    HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "the edit could not be applied"}
+                )
+                return
             self._send_json(HTTPStatus.OK, result)
 
         def do_HEAD(self) -> None:
@@ -441,6 +450,8 @@ class WorkbookWatcher:
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._retry_pending = False
+        self._failures = 0
+        self.max_retries = 5
         workbook = _safe_leads_file(workspace.leads, WORKBOOK_FILENAME)
         self._mtime = _mtime(workbook)
 
@@ -467,10 +478,14 @@ class WorkbookWatcher:
             mtime_changed = current is not None and current != self._mtime
             if not (mtime_changed or self._retry_pending or self._sync_pending()):
                 continue
+            # Any failure must leave this thread alive: an uncaught exception would stop
+            # Excel edits from syncing for the rest of the session without telling anyone.
+            # A half-saved workbook (BadZipFile, KeyError from openpyxl) is retried on the
+            # next ticks; a file that keeps failing is skipped until its timestamp changes.
             try:
                 result = self.service.import_workbook_edits(self.workspace)
-            except (CareerSeerError, OSError, RuntimeError):
-                self._retry_pending = True
+            except Exception:  # noqa: BLE001
+                self._record_failure(current)
                 continue
             self._retry_pending = _result_locked(result) or self._sync_pending()
             if self._retry_pending:
@@ -478,10 +493,20 @@ class WorkbookWatcher:
             if callable(self.on_change):
                 try:
                     self.on_change()
-                except (OSError, ValueError):
-                    self._retry_pending = True
+                except Exception:  # noqa: BLE001
+                    self._record_failure(current)
                     continue
+            self._failures = 0
             self._mtime = _mtime(workbook) or current
+
+    def _record_failure(self, current: int | None) -> None:
+        self._failures += 1
+        if self._failures >= self.max_retries:
+            self._failures = 0
+            self._retry_pending = False
+            self._mtime = current
+        else:
+            self._retry_pending = True
 
     def _sync_pending(self) -> bool:
         check = getattr(self.service, "workbook_sync_pending", None)
