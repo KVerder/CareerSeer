@@ -34,3 +34,7 @@ desktop.ini
 .idea/
 .vscode/
 .obsidian/
+
+# Cloud-sync conflict copies (Box, Dropbox, OneDrive)
+*_Conflict*
+*conflicted copy*

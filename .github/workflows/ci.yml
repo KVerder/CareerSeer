@@ -26,6 +26,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         python: ["3.12", "3.13"]
+        include:
+          # launchd scheduling and fcntl ledger locks run on macOS; one Python is enough there.
+          - os: macos-latest
+            python: "3.13"
     env:
       PYTHONUTF8: "1"
     steps:
@@ -51,6 +55,14 @@ jobs:
 
       - name: mypy --strict
         run: uv run --frozen mypy
+
+      # Platform branches (msvcrt, ctypes.windll, fcntl) are only type-checked for the
+      # platform mypy targets; check all three on every runner.
+      - name: mypy --strict (other platforms)
+        run: |
+          uv run --frozen mypy --platform win32
+          uv run --frozen mypy --platform darwin
+          uv run --frozen mypy --platform linux
 
       - name: import-linter (D-8 and layering)
         run: uv run --frozen lint-imports
