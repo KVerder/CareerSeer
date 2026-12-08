@@ -389,3 +389,69 @@ def test_resetting_an_edge_clears_the_user_strength(workspace: Workspace) -> Non
     assert edge["my_strength"] is None
     assert edge["strength"] == edge["computed_strength"]
     assert edge["edited"] is False
+
+
+def _sheet_values(path: Path, sheet: str) -> list[tuple[object, ...]]:
+    workbook = load_workbook(path, read_only=True, data_only=True)
+    try:
+        return [tuple(row) for row in workbook[sheet].iter_rows(values_only=True)]
+    finally:
+        workbook.close()
+
+
+_REPLAY_EDITS: list[dict[str, object]] = [
+    {"kind": "rescore", "posting_id": "p_0000000000000001", "score": None},
+    {"kind": "rescore", "posting_id": "p_0000000000000003", "score": 0.95},
+    {"kind": "status", "posting_id": "p_0000000000000003", "status": "applied"},
+    {"kind": "notes", "posting_id": "p_0000000000000003", "notes": "Recruiter call"},
+    {
+        "kind": "edge",
+        "a": "p_0000000000000001",
+        "b": "p_0000000000000002",
+        "op": "set",
+        "strength": 0.9,
+    },
+    {"kind": "edge", "a": "p_0000000000000001", "b": "p_0000000000000002", "op": "reset"},
+    {
+        "kind": "edge",
+        "a": "p_0000000000000004",
+        "b": "p_000000000000003b",
+        "op": "add",
+        "strength": 0.6,
+    },
+    {"kind": "edge", "a": "p_0000000000000002", "b": "p_0000000000000003", "op": "remove"},
+    {"kind": "pin", "posting_id": "p_0000000000000005", "x": 12.5, "y": -3.25},
+    {"kind": "pin", "posting_id": "p_0000000000000002", "x": None, "y": None},
+]
+
+
+def test_replay_after_unlock_matches_applying_the_edits_directly(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ledgers are authoritative: projecting them later must give the same workbook."""
+    direct = Workspace.at(tmp_path / "direct")
+    replayed = Workspace.at(tmp_path / "replayed")
+    for workspace in (direct, replayed):
+        workspace.ensure()
+        write_fixture(workspace.leads / WORKBOOK_FILENAME)
+
+    for edit in _REPLAY_EDITS:
+        apply_edits(direct, [edit], source="view", _timestamp="2026-12-09T08:00:00Z")
+
+    replace = Path.replace
+
+    def locked_replace(source: Path, target: str | Path) -> Path:
+        raise PermissionError("workbook held open in Excel")
+
+    monkeypatch.setattr(Path, "replace", locked_replace)
+    for edit in _REPLAY_EDITS:
+        result = apply_edits(replayed, [edit], source="view", _timestamp="2026-12-09T08:00:00Z")
+        assert result.locked
+    monkeypatch.setattr(Path, "replace", replace)
+    assert import_workbook_edits(replayed) is None
+    assert not service.workbook_sync_pending(replayed)
+
+    for sheet in ("Leads", "Edges"):
+        assert _sheet_values(replayed.leads / WORKBOOK_FILENAME, sheet) == _sheet_values(
+            direct.leads / WORKBOOK_FILENAME, sheet
+        ), sheet
