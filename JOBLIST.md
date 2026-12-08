@@ -8,7 +8,7 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` to do. References point to [doc
 - [x] Confirm platform API status (LinkedIn, Glassdoor, Indeed: no public job-search APIs) → D-1, §9.3
 - [x] Design v0.2: lead book, scheduled new leads, network view, rescore propagation, provider choices (FR-13–16, D-11–15)
 - [x] Design v0.3: shortlist ranks by final score so self scores win (§13.4, D-9); scheduled runs re-check earlier leads and mark them expired (§14.4, D-16)
-- [ ] Node positions: decide where layout is stored (currently the Edges sheet, §14.3)
+- [x] Node positions: stored as `x`, `y`, `pinned` on the Leads sheet and in `ledgers/layout.jsonl` (contracts C1, C3)
 - [x] Price check: JSearch (pay as you go $0.005/request); LinkedIn vendors (Bright Data primary, HarvestAPI fallback)
 - [~] Owner answers open questions Q1–Q8 (§27); defaults apply meanwhile
 - [ ] Freeze v1.0 scope → design document v1.0

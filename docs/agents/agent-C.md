@@ -42,6 +42,8 @@ uv run pytest -q        # the baseline must pass before you change anything
 - has recorded synthetic fixtures shaped like the real API and contract tests;
 - sends all requests through the gateway with secrets via `AuthSpec`.
 
+**Tier B and C adapters** (JSearch, SerpApi, Bright Data, HarvestAPI) also implement `SupportsLookup` (C2) wherever the provider can fetch a single posting, so the re-check of earlier leads can use them (design §14.4). Where a provider cannot, record that in the HANDOFF doc-check table.
+
 **Before writing each adapter, read the provider's current public API docs.** Record in your HANDOFF the endpoint, auth scheme, pagination, rate limits and the date you checked. Where the docs and this brief disagree, follow the docs and record a deviation.
 
 ### 3.1 Tier B: aggregators (`sources/aggregators/`)
