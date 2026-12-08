@@ -3,15 +3,26 @@
 from __future__ import annotations
 
 import re
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 _EVERY = re.compile(r"([1-9][0-9]*)([hd])\Z")
 _AT = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])\Z")
+
+
+def default_program() -> tuple[str, ...]:
+    """Return the command prefix that starts CareerSeer from a scheduler.
+
+    Schedulers do not use the user's shell PATH (cron's is /usr/bin:/bin, launchd's is
+    similar), so a bare ``careerseer`` would not be found by a scheduled run. The absolute
+    path of the interpreter that has CareerSeer installed always is.
+    """
+    return (sys.executable, "-m", "careerseer")
 
 
 class ScheduleSpec(BaseModel):
@@ -22,6 +33,7 @@ class ScheduleSpec(BaseModel):
     every: str = "1d"
     at: str = "07:00"
     config_path: Path
+    program: tuple[str, ...] = Field(default_factory=default_program, min_length=1)
 
     @field_validator("every")
     @classmethod

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import plistlib
+import shlex
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -43,7 +45,10 @@ class FixedClock:
 
 def _spec(tmp_path: Path, every: str = "1d", at: str = "07:00") -> ScheduleSpec:
     return ScheduleSpec(
-        every=every, at=at, config_path=tmp_path / "My CareerSeer" / "careerseer.yaml"
+        every=every,
+        at=at,
+        config_path=tmp_path / "My CareerSeer" / "careerseer.yaml",
+        program=("careerseer",),
     )
 
 
@@ -229,3 +234,42 @@ def test_cli_dry_run_never_constructs_real_runner(
     assert result.exit_code == 0, result.output
     assert "File:" in result.output
     assert "Command:" in result.output
+
+
+def test_default_program_is_absolute_so_schedulers_find_it(tmp_path: Path) -> None:
+    """cron and launchd run with a minimal PATH: a bare `careerseer` would not be found."""
+    spec = ScheduleSpec(config_path=tmp_path / "careerseer.yaml")
+    assert spec.program == (sys.executable, "-m", "careerseer")
+    assert Path(spec.program[0]).is_absolute()
+
+    line = _cron_line(spec)
+    assert line.split()[5] == shlex.quote(sys.executable)
+    assert f"-m careerseer run --config {shlex.quote(str(spec.config_path))}" in line
+
+    path = tmp_path / "agent.plist"
+    plan = LaunchdScheduler(FakeRunner(), plist_path=path, uid=501).plan(spec)
+    plist = plistlib.loads(plan.files[path].encode("utf-8"))
+    assert plist["ProgramArguments"][:3] == [sys.executable, "-m", "careerseer"]
+
+
+def test_windows_task_runs_the_interpreter_with_quoted_arguments(tmp_path: Path) -> None:
+    spec = ScheduleSpec(
+        config_path=tmp_path / "My CareerSeer" / "careerseer.yaml",
+        program=(r"C:\Program Files\Python313\python.exe", "-m", "careerseer"),
+    )
+    task_file = tmp_path / "task.xml"
+    xml = WindowsTaskScheduler(FakeRunner(), task_file=task_file, clock=FixedClock()).plan(spec)
+    content = xml.files[task_file]
+    assert r"<Command>C:\Program Files\Python313\python.exe</Command>" in content
+    assert f'<Arguments>-m careerseer run --config "{spec.config_path}"</Arguments>' in content
+
+
+def test_cron_status_recognises_an_absolute_program() -> None:
+    line = "0 7 * * * /opt/venv/bin/python -m careerseer run --config /x.yaml # careerseer\n"
+    status = CronScheduler(FakeRunner([CommandResult(0, line)])).status()
+    assert (status.installed, status.malformed) == (True, False)
+
+
+def test_spec_rejects_an_empty_program(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="at least 1"):
+        ScheduleSpec(config_path=tmp_path / "careerseer.yaml", program=())
