@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from base64 import b64encode
 from dataclasses import dataclass, field
 from email.message import Message
 from typing import Any, Literal, Protocol
@@ -37,6 +38,19 @@ class AuthSpec:
     location: Literal["query", "header"]
     name: str
     secret: str
+    prefix: str = ""
+    encoding: Literal["raw", "basic_username"] = "raw"
+
+    def __post_init__(self) -> None:
+        if self.encoding == "basic_username" and self.location != "header":
+            raise ValueError("basic_username encoding is only valid for headers")
+
+    def encode(self, value: str) -> str:
+        """Encode the configured secret for its header or query parameter."""
+        encoded = value
+        if self.encoding == "basic_username":
+            encoded = b64encode(f"{value}:".encode()).decode("ascii")
+        return f"{self.prefix}{encoded}"
 
 
 @dataclass(frozen=True, slots=True)

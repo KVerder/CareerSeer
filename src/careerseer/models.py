@@ -153,6 +153,7 @@ class Posting(FrozenModel):
 
     posting_id: PostingId
     source: NonEmptyStr
+    publisher: str | None = None
     source_ref: str | None = None
     canonical_url: CanonicalUrl
     apply_url: str | None = None

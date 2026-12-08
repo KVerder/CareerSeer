@@ -72,8 +72,9 @@ AccessClass = Literal["official", "aggregator", "unofficial"]
 @dataclass(frozen=True, slots=True)
 class SourcePolicy:
     terms_url: str
+    request_hosts: tuple[str, ...]  # canonical API hostnames used by this source
     auth: Literal["none", "api_key", "basic", "oauth"]
-    min_interval_s: float            # per-host rate limit
+    min_interval_s: float            # minimum interval for every request_hosts entry
     cost_per_request: float          # USD, 0 for free sources
     access_class: AccessClass
     requires_opt_in: bool            # True for every "unofficial" source (allow_unofficial)
@@ -101,6 +102,7 @@ class RawPosting:
     salary_text: str | None
     apply_url: str | None
     doc_id: str                      # the Document the record came from
+    publisher: str | None = None     # original publisher for aggregators, e.g. LinkedIn
 
 class Source(Protocol):
     name: str
@@ -115,6 +117,7 @@ class Source(Protocol):
 **Rules:**
 - **Registration.** Adapters register via the entry-point-style registry `careerseer.sources.registry.register(source)`. Every registered source must carry a `SourcePolicy`, and a test enumerates the registry.
 - **Requests.** All network goes through `gateway.fetch(HttpRequest(provider=source.name, ...))`. Secrets appear only via `AuthSpec` or `{secret:<name>}` placeholders, never in code or fixtures.
+- **Request hosts and rate limits.** `request_hosts` is a non-empty tuple of unique, canonical DNS hostnames (lowercase, without scheme, port, path, or trailing dot). Each adapter lists the actual API host(s) used by its configured route, not the host shown in a listing URL. The run combines `min_interval_s` across selected sources by taking the maximum interval for each host and passes the result to `Gateway`; redirects must remain within the declared host set or be rejected.
 - **Fixtures.** Use `tests/fixtures/sources/<name>/` with recorded synthetic responses shaped like the real API, replayed through the existing scripted transport (`careerseer.testing.transport`).
 - **Unofficial sources.** When `requires_opt_in=True`, the planner returns no queries unless `sources.<name>.allow_unofficial: true` is set. Every posting from such a source keeps `source` = its name, so reports can flag it.
 - **Stub until B3 lands.** Consumer C copies the signatures above into `careerseer/sources/base.py` *on its own branch* if `main` has none yet. At merge, A keeps one copy; the signatures must already match.

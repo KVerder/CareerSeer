@@ -18,6 +18,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from typing import Protocol
 from urllib.parse import quote
 
 from careerseer.clock import Clock
@@ -63,6 +64,20 @@ BUDGET_FAILURE = "budget exhausted"
 """`error` of an entry recording a retry the budget refused (replayed as a refusal)."""
 
 
+class SourceRatePolicy(Protocol):
+    """The source policy fields needed to configure per-host throttling."""
+
+    @property
+    def request_hosts(self) -> Sequence[str]:
+        """Actual API hostnames contacted by this source."""
+        ...
+
+    @property
+    def min_interval_s(self) -> float:
+        """Minimum interval between requests to each declared host."""
+        ...
+
+
 class Gateway:
     """The recording, replaying, rate-limited, budgeted HTTP client of one run."""
 
@@ -76,6 +91,8 @@ class Gateway:
         secrets: Secrets | None = None,
         auth: Mapping[str, Sequence[AuthSpec]] | None = None,
         pins: Mapping[str, str] | None = None,
+        host_min_interval_s: Mapping[str, float] | None = None,
+        source_policies: Sequence[SourceRatePolicy] = (),
     ) -> None:
         """Create the gateway for one run.
 
@@ -88,6 +105,9 @@ class Gateway:
             auth: Per provider, how its secrets are sent.
             pins: Offline only: `{request_key: entry_id}` to replay exactly (from a manifest).
                 Without pins, offline mode replays the latest recorded entry per key.
+            host_min_interval_s: Per-host intervals from active source policies.
+            source_policies: Policies for selected sources; each API host receives the
+                strictest declared `min_interval_s`.
         """
         if ctx.mode == "live" and transport is None:
             raise ValueError("live mode needs a transport")
@@ -99,10 +119,32 @@ class Gateway:
         self._auth = {name: tuple(specs) for name, specs in (auth or {}).items()}
         self._pins = dict(pins) if pins is not None else None
         self._config = ctx.config.gateway
-        self._redactor = Redactor(secrets.values() if secrets is not None else ())
-        self._limiter = HostRateLimiter(
-            clock, self._config.default_min_interval_s, self._config.host_min_interval_s
-        )
+        secret_values = secrets.values() if secrets is not None else frozenset()
+        derived_values: set[str] = set()
+        if secrets is not None:
+            derived_values = {
+                spec.encode(value)
+                for provider_specs in self._auth.values()
+                for spec in provider_specs
+                if spec.encoding != "raw"
+                if (value := secrets.get(spec.secret)) is not None
+            }
+        self._redactor = Redactor((*secret_values, *derived_values))
+        intervals = dict(self._config.host_min_interval_s)
+        for host, interval in (host_min_interval_s or {}).items():
+            normalized_host = url_host(f"https://{host}/")
+            intervals[normalized_host] = max(intervals.get(normalized_host, 0.0), interval)
+        for policy in source_policies:
+            if not policy.request_hosts:
+                raise ValueError("source policy must declare at least one request host")
+            if policy.min_interval_s < 0:
+                raise ValueError("source policy intervals must be non-negative")
+            for host in policy.request_hosts:
+                normalized_host = url_host(f"https://{host}/")
+                if normalized_host != host:
+                    raise ValueError(f"source request host {host!r} is not canonical")
+                intervals[host] = max(intervals.get(host, 0.0), policy.min_interval_s)
+        self._limiter = HostRateLimiter(clock, self._config.default_min_interval_s, intervals)
         self._lock = threading.Lock()
         self._key_locks: dict[str, threading.Lock] = {}
         self._used: dict[str, str] = {}
@@ -111,6 +153,12 @@ class Gateway:
         self._failing: dict[str, str] = {}
 
     # ------------------------------------------------------------------ public API
+
+    def wait(self, delay_s: float) -> None:
+        """Wait on this run's injected clock (useful for bounded provider polling)."""
+        if delay_s < 0:
+            raise ValueError("delay_s must be non-negative")
+        self._clock.sleep(delay_s)
 
     def fetch(self, request: HttpRequest) -> Response:
         """Fetch `request` and return the recorded response.
@@ -185,9 +233,9 @@ class Gateway:
         for spec in self._auth.get(request.provider, ()):
             value = self._secret(provider, spec.secret)
             if spec.location == "query":
-                params.append((spec.name, value))
+                params.append((spec.name, spec.encode(value)))
             else:
-                headers.append((spec.name, value))
+                headers.append((spec.name, spec.encode(value)))
         return PreparedRequest(
             method=request.method,
             url=merge_params(url, tuple(params)),

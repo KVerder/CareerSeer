@@ -44,6 +44,27 @@ def test_empty_file_gives_defaults(tmp_path: Path) -> None:
     assert config == CareerSeerConfig()
 
 
+def test_source_settings_are_strict_and_typed(tmp_path: Path) -> None:
+    config = load_config(
+        _write(
+            tmp_path,
+            "sources:\n  allow_unofficial: true\n  jsearch: {via: rapidapi}\n"
+            "  linkedin_brightdata: {dataset_id: dataset-123}\n"
+            "  web_search: [brave, firecrawl]\n",
+        )
+    ).config
+    assert config.sources.allow_unofficial
+    assert config.sources.jsearch.via == "rapidapi"
+    assert config.sources.linkedin_brightdata.dataset_id == "dataset-123"
+    assert config.sources.web_search == ("brave", "firecrawl")
+    assert "sources.jsearch.session_cookie: unknown key" in _error(
+        tmp_path, "sources:\n  jsearch: {session_cookie: forbidden}\n"
+    )
+    assert "must be unique" in _error(tmp_path, "sources: {web_search: [brave, brave]}\n")
+    digest = "0" * 64
+    assert "must be set together" in _error(tmp_path, f'sources: {{esco_sha256: "{digest}"}}\n')
+
+
 def test_leads_dir_is_resolved_against_the_config_folder(tmp_path: Path) -> None:
     loaded = load_config(_write(tmp_path, "leads_dir: vault/jobs\n"))
     assert loaded.leads_dir == (tmp_path / "vault" / "jobs").resolve()

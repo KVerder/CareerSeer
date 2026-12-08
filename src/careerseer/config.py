@@ -118,6 +118,42 @@ class ProviderConfig(StrictModel):
     allow_unofficial: bool = False
 
 
+class JSearchSourceConfig(StrictModel):
+    """Route selection for JSearch (design section 9.2)."""
+
+    via: Literal["openwebninja", "rapidapi"] = "openwebninja"
+
+
+class BrightDataSourceConfig(StrictModel):
+    """Non-secret dataset selection for the opt-in Bright Data jobs API."""
+
+    dataset_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None = None
+
+
+class SourcesConfig(StrictModel):
+    """Non-secret source controls shared by registry and source planners."""
+
+    allow_unofficial: bool = False
+    jsearch: JSearchSourceConfig = Field(default_factory=JSearchSourceConfig)
+    linkedin_brightdata: BrightDataSourceConfig = Field(default_factory=BrightDataSourceConfig)
+    web_search: tuple[Literal["brave", "firecrawl"], ...] = ()
+    esco_reference: Path | None = None
+    esco_sha256: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] | None = None
+
+    @field_validator("web_search")
+    @classmethod
+    def _web_search_unique(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if len(value) != len(set(value)):
+            raise ValueError("web_search providers must be unique")
+        return value
+
+    @model_validator(mode="after")
+    def _esco_reference_is_pinned(self) -> Self:
+        if (self.esco_reference is None) != (self.esco_sha256 is None):
+            raise ValueError("esco_reference and esco_sha256 must be set together")
+        return self
+
+
 class GatewayConfig(StrictModel):
     """HTTP gateway behaviour (design sections 6.2 and 20)."""
 
@@ -260,6 +296,7 @@ class CareerSeerConfig(StrictModel):
     leads_dir: Path | None = None
     seed: NonNegativeInt = 0
     providers: dict[ProviderName, ProviderConfig] = Field(default_factory=dict)
+    sources: SourcesConfig = Field(default_factory=SourcesConfig)
     fallbacks: dict[ProviderName, tuple[ProviderName, ...]] = Field(default_factory=dict)
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
     scoring: ScoringConfig = Field(default_factory=ScoringConfig)

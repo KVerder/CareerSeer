@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from base64 import b64encode
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -177,6 +179,64 @@ def test_secrets_are_injected_but_never_stored(
     )
     rotated.fetch(_get(adzuna, "adzuna", params=(("what", "analyst"),)))
     assert set(rotated.responses_used) <= set(gateway.responses_used)
+
+
+def test_auth_prefix_and_basic_username_are_injected_and_redacted(
+    make_gateway: GatewayFactory,
+    workspace: Workspace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    key = "company-house-secret-77"
+    encoded = b64encode(f"{key}:".encode()).decode()
+    monkeypatch.setenv("CAREERSEER_COMPANIES_HOUSE_API_KEY", key)
+    transport = ScriptedTransport().add(
+        "https://api.company-information.service.gov.uk/search", Reply(body=b"ok")
+    )
+    gateway, _ = make_gateway(
+        transport,
+        secrets=load_secrets(),
+        auth={
+            "companies_house": [
+                AuthSpec(
+                    "header",
+                    "Authorization",
+                    "companies_house_api_key",
+                    prefix="Basic ",
+                    encoding="basic_username",
+                )
+            ]
+        },
+    )
+    gateway.fetch(_get("https://api.company-information.service.gov.uk/search", "companies_house"))
+    assert ("Authorization", f"Basic {encoded}") in transport.sent[0].headers
+    assert gateway._redactor.text(f"Basic {encoded}") == "REDACTED"
+    stored = b"".join(path.read_bytes() for path in workspace.store.rglob("*") if path.is_file())
+    assert encoded.encode() not in stored
+    assert key.encode() not in stored
+
+
+def test_gateway_wait_uses_injected_clock(make_gateway: GatewayFactory, clock: FakeClock) -> None:
+    gateway, _ = make_gateway(ScriptedTransport())
+    gateway.wait(2.5)
+    assert clock.sleeps[-1] == 2.5
+    assert clock.monotonic() == 1002.5
+    with pytest.raises(ValueError, match="non-negative"):
+        gateway.wait(-1)
+
+
+def test_source_rate_limit_overrides_are_merged_conservatively(
+    make_gateway: GatewayFactory,
+) -> None:
+    policy = SimpleNamespace(request_hosts=("api.example.org",), min_interval_s=7.0)
+    gateway, _ = make_gateway(
+        ScriptedTransport(),
+        host_min_interval_s={"api.example.org": 3.0},
+        source_policies=(policy,),
+    )
+    assert gateway._limiter.interval("api.example.org") == 7.0
+    invalid = SimpleNamespace(request_hosts=("https://api.example.org",), min_interval_s=7.0)
+    with pytest.raises(ValueError, match="not canonical"):
+        make_gateway(ScriptedTransport(), source_policies=(invalid,))
 
 
 def test_missing_secret_opens_the_breaker(make_gateway: GatewayFactory) -> None:

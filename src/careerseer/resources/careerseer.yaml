@@ -25,6 +25,17 @@ providers:
   ashby: { enabled: true, budget: { requests: 500 } }
   adzuna: { enabled: false, budget: { requests: 100 } }
   jsearch: { enabled: false, budget: { requests: 25, credits: 0.5 }, cost_per_request: 0.005 }
+  brave: { enabled: false, budget: { requests: 25 } }
+  firecrawl: { enabled: false, budget: { requests: 25 } }
+
+# Extended sources are separately gated; provider budgets remain above.
+sources:
+  allow_unofficial: false
+  jsearch: { via: openwebninja }
+  linkedin_brightdata: { dataset_id: null }
+  web_search: []
+  esco_reference: null
+  esco_sha256: null
 
 # Fallback chains per capability, tried in order.
 fallbacks: {}

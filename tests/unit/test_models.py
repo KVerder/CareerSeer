@@ -91,10 +91,12 @@ def test_posting_stores_canonical_url() -> None:
     posting = Posting(
         posting_id="p_abcdefghijklmnop",
         source="greenhouse",
+        publisher="LinkedIn",
         canonical_url="HTTPS://Jobs.Example.org/a?utm_source=x&b=2#frag",
         title="Data Analyst",
     )
     assert posting.canonical_url == "https://jobs.example.org/a?b=2"
+    assert posting.publisher == "LinkedIn"
     with pytest.raises(ValidationError, match="posting_id"):
         Posting(posting_id="bad", source="s", canonical_url="https://x.example/", title="t")
 
