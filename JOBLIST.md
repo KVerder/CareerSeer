@@ -7,6 +7,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` to do. References point to [doc
 - [x] Design document v0.1 (`docs/design.md`)
 - [x] Confirm platform API status (LinkedIn, Glassdoor, Indeed: no public job-search APIs) → D-1, §9.3
 - [x] Design v0.2: lead book, scheduled new leads, network view, rescore propagation, provider choices (FR-13–16, D-11–15)
+- [x] Design v0.3: shortlist ranks by final score so self scores win (§13.4, D-9); scheduled runs re-check earlier leads and mark them expired (§14.4, D-16)
+- [ ] Node positions: decide where layout is stored (currently the Edges sheet, §14.3)
 - [x] Price check: JSearch (pay as you go $0.005/request); LinkedIn vendors (Bright Data primary, HarvestAPI fallback)
 - [~] Owner answers open questions Q1–Q8 (§27); defaults apply meanwhile
 - [ ] Freeze v1.0 scope → design document v1.0
@@ -71,7 +73,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` to do. References point to [doc
 ## M8: Extended sources
 - [ ] Tier B aggregators (JSearch default, SerpApi), opt-in
 - [ ] Tier C LinkedIn vendors behind `allow_unofficial` (Bright Data primary, HarvestAPI fallback)
-- [ ] Scheduler: `schedule install | status | remove` (Task Scheduler, launchd, cron); run lock; NEW and closed marking (§14.4)
+- [ ] Scheduler: `schedule install | status | remove` (Task Scheduler, launchd, cron); run lock; NEW marking (§14.4)
+- [ ] Re-check of earlier leads: ATS membership, URL fetch, paid lookup on a separate `recheck` budget; EXPIRED and reopened marking; unchecked count in Runs sheet (§14.4)
 - [ ] Tier D web search providers with fallback chain
 - [ ] Tier E company enrichment (Companies House, Zefix, websites)
 - [ ] Grounded LLM extraction (optional)

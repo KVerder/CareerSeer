@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | v0.2 (adds lead book, daily new leads, live network view, rescore propagation, provider choices) |
+| **Status** | v0.3 (shortlist ranks by final score, so self scores win; scheduled runs re-check earlier leads and mark them expired). v0.2 added the lead book, daily new leads, live network view, rescore propagation and provider choices. |
 | **Date** | 7 December 2026 |
 | **Owner** | @KVerder |
 | **Scope** | v1.0: command-line tool, single user, local-first |
@@ -28,7 +28,7 @@ The last stage is the distinctive one. It builds a network of postings and skill
 - Between clusters, a role needs a combination of skills that few candidates hold. That is where a broad profile is hardest to substitute.
 
 Day to day, CareerSeer is used through two files in one folder:
-- **The lead book** (`CareerSeer-leads.xlsx`): every lead ever found. A scheduled run (daily by default) adds new leads and marks them NEW.
+- **The lead book** (`CareerSeer-leads.xlsx`): every lead ever found. A scheduled run (daily by default) adds new leads and marks them NEW. It also re-checks every earlier lead and marks any that is no longer listed as EXPIRED.
 - **The network view** (`CareerSeer-network.html`): next to the lead book, it loads that workbook automatically and draws the job network.
 
 When you rescore a job, or change how strongly two jobs are linked, the change spreads to similar jobs along the network's edges, weighted by edge strength (§11.7).
@@ -96,7 +96,7 @@ CareerSeer replaces a prototype used for one real job search in late 2026. It co
 | FR-10 | **Reporting.** Markdown report, XLSX and JSONL; a diff between runs; `explain` for any posting. |
 | FR-11 | **Overrides and labels** are data files, applied deterministically and logged. |
 | FR-12 | **CLI.** One command per stage, plus `run`, `plan`, `status`, `diff`, `explain`, `gc`. |
-| FR-13 | **New leads on a schedule.** `careerseer schedule install` registers a recurring run with the OS scheduler, daily by default and interval configurable. Each run marks leads it has never seen before as NEW (§14.4). |
+| FR-13 | **New leads on a schedule.** `careerseer schedule install` registers a recurring run with the OS scheduler, daily by default and interval configurable. Each run marks leads it has never seen before as NEW, and re-checks every open lead from earlier runs, marking it EXPIRED when the job is no longer listed (§14.4). |
 | FR-14 | **Lead book.** One persistent Excel workbook holds every lead across runs, with generated columns plus user columns (my score, my status, notes). User columns are read back into the feedback ledger before each rewrite (§14.2). |
 | FR-15 | **Network view.** An HTML view in the lead-book folder loads the workbook from that same folder with no drag and drop, draws the job network, and lets the user edit edge strengths and rescore jobs (§14.3). |
 | FR-16 | **Rescore propagation.** A manual rescore adjusts similar jobs' scores along network edges, weighted by edge strength. The adjustment is linear, deterministic, and decomposes per rated job (§11.7). |
@@ -441,7 +441,7 @@ $$
 Here $\mathbf{1}_r(p)$ is 1 when rule $r$ matches $p$ and 0 otherwise. The result is rounded to 6 decimals.
 
 A posting that fails a hard filter scores 0, but it is kept, with the reasons it failed:
-- the posting is closed;
+- the posting is closed, or the lead is expired (§14.4);
 - excluded sector or organisation type;
 - work-authorisation mismatch;
 - a required language the user doesn't speak;
@@ -524,6 +524,8 @@ a_i = \frac{\sum_{j \in R} \pi_{ij} r_j}{\kappa + \sum_{j \in R} \pi_{ij}}
 $$
 
 The final score is $m_i$ for a rated job and $s_i + a_i$ for every other job.
+
+**Self scores win.** The final score is the score the rest of the system uses: it ranks the lead book and feeds the shortlist (§13.4). A job you have scored yourself always uses your score, whatever the computed one says. Unrated jobs use the computed score, moved toward nearby self scores by the propagation above. Hard filters (§11.1) still apply, so a self score cannot put an expired job on the shortlist.
 
 $\kappa$ (default 1.0) is the prior strength: how much evidence a job needs before its score moves by the full correction.
 
@@ -617,9 +619,9 @@ The per-pair terms are kept, so every posting can say *which* skill areas it bri
 
 ### 13.4 Shortlist
 
-1. Compute **Pareto fronts** over (score, $\beta$). Front 1 is the set of postings that no other posting beats on both.
+1. Compute **Pareto fronts** over (final score, $\beta$). The final score is the self score where you gave one, otherwise the base score plus its propagation adjustment (§11.7). Front 1 is the set of postings that no other posting beats on both.
 2. The shortlist takes fronts 1, 2, … until it holds $N$ postings (default 25).
-3. It is ordered by front ascending, then score descending, then `posting_id` ascending.
+3. It is ordered by front ascending, then final score descending, then `posting_id` ascending.
 4. Each item comes with:
    - its score breakdown;
    - the skill-area pairs it bridges;
@@ -676,10 +678,10 @@ The workbook is regenerated from them, so a corrupted or deleted workbook loses 
 
 | Sheet | Contents |
 |---|---|
-| **Leads** | One row per lead ever seen: `posting_id` (hidden, used for matching), NEW flag, first and last seen, status (open/closed), title, company, location, link, base score, network adjustment, final score, bridge β, cluster, *my score*, *my status* (interested · applied · interviewing · rejected · not for me), *notes*. Generated columns have a grey header; user columns are white. Frozen header row and autofilter. Sorted by final score. |
+| **Leads** | One row per lead ever seen: `posting_id` (hidden, used for matching), NEW flag, first and last seen, status (open · expired), last checked, expired on, title, company, location, link, base score, network adjustment, final score, bridge β, cluster, *my score*, *my status* (interested · applied · interviewing · rejected · not for me), *notes*. Generated columns have a grey header; user columns are white. Frozen header row and autofilter. Sorted by final score. |
 | **Edges** | The job network: source, target, computed strength, *my strength*. Editable here or in the view. |
 | **Companies** | One row per company: open roles, best final score, watchlist flag, verified claims with links. |
-| **Runs** | Run log: date, mode, status (ok/degraded), new, closed, sources used, budget spent. |
+| **Runs** | Run log: date, mode, status (ok/degraded), new, expired, reopened, leads left unchecked, sources used, budget spent. |
 | **How to use** | Which columns you can edit and what happens when you do. |
 
 **Round trip.** Before each rewrite, CareerSeer reads the user columns back from the workbook. It matches rows by `posting_id` and appends any changes to `feedback.jsonl`, timestamped with the file's modification time. If an entry for the same item exists in the ledger, the later one wins.
@@ -738,12 +740,25 @@ There is no drag and drop, and no file picker.
   - `schedule status` and `schedule remove` manage it.
 - **Each scheduled run:**
   1. runs research (live, within budgets);
-  2. runs verification, scoring, clustering and identification;
-  3. updates the ledgers and the lead book.
+  2. re-checks earlier leads (below);
+  3. runs verification, scoring, clustering and identification;
+  4. updates the ledgers and the lead book.
+- **Re-checking earlier leads.** Every lead marked open in `leads.jsonl` is checked again on every run, whether or not today's searches returned it. A lead missing from today's search results is not evidence that the job has gone, because searches are ranked and truncated. So the check goes to the listing itself, using the liveness methods of §10.1, cheapest first:
+  1. **ATS board membership.** One board fetch per company covers all of that company's leads, and it is free.
+  2. **A fetch of the posting URL.**
+  3. **The source's own lookup** (Tier B or C). This costs requests, so it draws on a separate `recheck` budget and never uses up the research budget.
+
+  | Check result | What happens |
+  |---|---|
+  | Still listed | Stays open; `last_checked` = today |
+  | No longer listed: gone from the ATS board, 404 or 410, redirect to the careers index, or `validThrough` in the past | Marked **EXPIRED**, with `expired_on` = today and the method that decided it |
+  | Could not be checked (fetch failed, budget spent) | Status unchanged; `last_checked` is not advanced; counted as unchecked in the Runs sheet |
+  | An expired lead is found listed again | Reopened; the expiry stays in its history |
+
 - **What changes in the lead book:**
   - leads never seen before get **NEW** and `first_seen` = today;
-  - leads no longer found, or found closed, are marked closed with the date;
-  - nothing is deleted.
+  - expired leads keep their row, your columns and notes; they fail the hard filter in §11.1, so they leave the shortlist;
+  - nothing is deleted. Every status change is appended to the lead's liveness history in `leads.jsonl`.
 - **Safety:**
   - a lock file stops two runs overlapping;
   - a run that hits its budget completes as `degraded` and says so in the Runs sheet.
@@ -990,13 +1005,14 @@ CareerSeer/
 | D-6 | Absolute scores with fixed calibration | Run-relative normalisation | Adding postings must not change other postings' scores |
 | D-7 | Leiden on a kNN graph | HDBSCAN, k-means | Graph-native, seeded, and feeds identification |
 | D-8 | Relationship data used only in identification | Relationship data in scoring | Keeps fit unbiased |
-| D-9 | Pareto fronts over (score, $\beta$) | A weighted sum | No trade-off weight needed; explains itself |
+| D-9 | Pareto fronts over (final score, $\beta$), so self scores take precedence | A weighted sum; base score only | No trade-off weight needed; explains itself; the user's own judgement outranks the model's |
 | D-10 | Python with uv | — | Ecosystem; lockfile |
 | D-11 | The network view is served by a local launcher, not opened as a bare file | A self-contained HTML that reads the workbook from disk | Browsers block `file://` pages from reading other files, and editing needs a writer. The snapshot fallback keeps double-click working. |
 | D-12 | Ledgers are the source of truth; the workbook is a regenerated view with user columns read back | Excel as the database | Survives a corrupted or locked workbook; keeps judgement as data (principle 2) |
 | D-13 | Rescore propagation by strongest-path shrinkage (§11.7) | Personalised PageRank; label propagation over the whole graph | Local, bounded, and decomposes per rated job, so every adjustment can be explained in one line |
 | D-14 | OS scheduler for recurring runs | A resident daemon | Nothing to keep alive; survives reboots; catches up on missed runs |
 | D-15 | Tier B default JSearch (pay as you go); Tier C LinkedIn default Bright Data, HarvestAPI fallback; never login-based tools | Direct LinkedIn scraping; login-based tools | Cost about $3 a month for daily use; avoids risk to the user's account; vendor-swappable after the Proxycurl precedent |
+| D-16 | Scheduled runs re-check every open lead at its listing and mark it expired when it is no longer listed | Expire leads that today's searches did not return | Search results are ranked and truncated, so absence from them is not evidence; checking the listing is, and ATS checks are free |
 
 ## 27. Open questions for the owner
 
