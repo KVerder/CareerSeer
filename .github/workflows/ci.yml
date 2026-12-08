@@ -63,7 +63,8 @@ jobs:
 
       - name: JavaScript tests
         if: hashFiles('tests/js/**/*.test.mjs') != ''
-        run: node --test "tests/js/**/*.test.mjs"
+        # uv run puts the project venv first on PATH, so the test's `python` has openpyxl.
+        run: uv run --frozen node --test "tests/js/**/*.test.mjs"
 
   gitleaks:
     name: Secret scan

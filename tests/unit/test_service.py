@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import Any
 
 import pytest
 from openpyxl import load_workbook  # type: ignore[import-untyped]
@@ -193,7 +194,16 @@ def test_edge_layout_uses_score_derived_radii(
     write_fixture(workspace.leads / WORKBOOK_FILENAME)
     seen: dict[str, float] = {}
 
-    def capture(nodes, edges, *, positions, pins, changed, params, seed):
+    def capture(
+        nodes: list[Any],
+        edges: object,
+        *,
+        positions: dict[str, Any],
+        pins: object,
+        changed: object,
+        params: object,
+        seed: object,
+    ) -> dict[str, Any]:
         del edges, pins, changed, params, seed
         seen.update({node.id: node.radius for node in nodes})
         return positions

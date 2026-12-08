@@ -6,8 +6,8 @@ import hmac
 import importlib
 import json
 import math
-import os
 import secrets
+import sys
 import threading
 import webbrowser
 from collections.abc import Mapping, Sequence
@@ -348,7 +348,7 @@ def _lock_probe(workbook: Path) -> bool:
     """Report a workbook lock without keeping a file handle open."""
     if not workbook.exists():
         return False
-    if os.name == "nt":
+    if sys.platform == "win32":
         import ctypes
         from ctypes import wintypes
 
@@ -369,11 +369,12 @@ def _lock_probe(workbook: Path) -> bool:
             return True
         ctypes.windll.kernel32.CloseHandle(handle)
         return False
-    try:
-        with workbook.open("rb"):
-            return False
-    except OSError:
-        return True
+    else:  # noqa: RET505 - an explicit else keeps mypy --platform win32 from flagging it unreachable
+        try:
+            with workbook.open("rb"):
+                return False
+        except OSError:
+            return True
 
 
 def _state(workspace: Workspace) -> dict[str, Any]:
