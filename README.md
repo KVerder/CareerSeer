@@ -2,7 +2,7 @@
 
 **From a CV to a verified, explained shortlist of job opportunities: deterministic, private, and network-aware.**
 
-> **Status: foundations (M1).** The package, configuration, recording HTTP gateway, response store, stage runner and command-line skeleton exist; the five stages do not run yet. Start with the [design document](docs/design.md); progress is tracked in [JOBLIST.md](JOBLIST.md) and departures from the design in [docs/deviations.md](docs/deviations.md).
+> **Status: pre-alpha.** Foundations (M1) and the profile and keyword lock (M2) are in place, with early work on the lead book, network view, scheduler and extended sources. Research, verification, scoring, clustering and identification do not run end to end yet. Start with the [design document](docs/design.md); progress is tracked in [JOBLIST.md](JOBLIST.md) and departures from the design in [docs/deviations.md](docs/deviations.md).
 
 ## What it will do
 
@@ -53,12 +53,19 @@ API keys go in environment variables (`CAREERSEER_ADZUNA_APP_KEY`, ...) or a git
 
 ```sh
 uv sync --locked
-uv run pre-commit install               # ruff, mypy, import-linter, gitleaks, privacy guard
+uv run pre-commit install               # commit: ruff, mypy (all platforms), import-linter,
+                                        #   uv.lock check, gitleaks, privacy guard
+                                        # push:   pytest and the JavaScript view tests
 uv run ruff check && uv run ruff format --check
-uv run mypy                             # strict
+uv run mypy                             # strict; also --platform win32 / darwin
 uv run lint-imports                     # D-8: scoring never imports relationship data
 uv run pytest                           # offline; branch coverage >= 90 %
+uv run node --test "tests/js/**/*.test.mjs"
 ```
+
+If the repository sits in a synced folder (Box, Dropbox, OneDrive), keep the virtual environment
+outside it, for example `export UV_PROJECT_ENVIRONMENT=~/.cache/careerseer-venv`, so the sync
+client does not upload thousands of package files.
 
 Tests never touch the network: sockets to anything but loopback are refused, and the gateway runs against scripted transports and recorded fixtures. `careerseer.testing.demo` is a small fictional pipeline that the determinism tests record once and replay offline in fresh interpreters; its artifact hashes are pinned in `tests/golden/`, so CI on Ubuntu and Windows proves byte-identical output.
 

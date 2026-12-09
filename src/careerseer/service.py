@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import sys
 import tempfile
 import threading
 from collections.abc import Iterator, Mapping, Sequence
@@ -107,7 +108,8 @@ def _ledger_lock(path: Path) -> Iterator[None]:
     """Take the cross-platform advisory lock required for all ledger appends."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as handle:
-        if os.name == "nt":
+        # sys.platform (not os.name) lets mypy check each branch only on its own platform.
+        if sys.platform == "win32":
             import msvcrt
 
             handle.seek(0)
@@ -117,18 +119,19 @@ def _ledger_lock(path: Path) -> Iterator[None]:
                 handle.flush()
             handle.seek(0)
             msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
 
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)  # type: ignore[attr-defined]
-        try:
-            yield
-        finally:
-            if os.name == "nt":
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)  # type: ignore[attr-defined]
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 def apply_edits(
@@ -166,6 +169,11 @@ def _apply_edits(
     timestamp = _timestamp or isoformat_utc(SystemClock().now())
     workbook = load_workbook(workbook_path)
     try:
+        if (workspace.ledgers / _PENDING_WORKBOOK).exists():
+            # The file on disk is missing edits made while it was locked. Bring the
+            # in-memory copy up to date first, or this edit's derived values (layout,
+            # "add" strengths, propagation) are computed from stale state.
+            _project_ledgers(workspace, workbook)
         leads = workbook["Leads"]
         lead_columns = _columns(leads)
         rows = {
@@ -198,7 +206,7 @@ def _apply_edits(
             kind = str(edit["kind"])
             if kind == "rescore":
                 score = edit["score"]
-                leads.cell(row, lead_columns["my_score"], score)
+                _write(leads, row, lead_columns["my_score"], score)
                 _event(
                     events[_FEEDBACK_LEDGER],
                     timestamp,
@@ -208,7 +216,7 @@ def _apply_edits(
                     value=score,
                 )
             elif kind == "status":
-                leads.cell(row, lead_columns["my_status"], edit["status"])
+                _write(leads, row, lead_columns["my_status"], edit["status"])
                 _event(
                     events[_FEEDBACK_LEDGER],
                     timestamp,
@@ -218,7 +226,7 @@ def _apply_edits(
                     value=edit["status"],
                 )
             elif kind == "notes":
-                leads.cell(row, lead_columns["notes"], edit["notes"])
+                _write(leads, row, lead_columns["notes"], edit["notes"])
                 _event(
                     events[_FEEDBACK_LEDGER],
                     timestamp,
@@ -299,26 +307,27 @@ def _import_workbook_edits_locked(workspace: Workspace) -> EditResult | None:
                 ("my_status", "my_status", "status"),
                 ("notes", "notes", "notes"),
             ):
-                value = sheet.cell(row, columns[column]).value
-                if value == "":
-                    value = None
+                value = _excel_user_value(kind, sheet.cell(row, columns[column]).value)
                 state_key = (posting_id, field)
-                if state_key not in states and value in {None, "interested"}:
+                previous = states.get(state_key, "" if kind == "notes" else None)
+                if state_key not in states and value in {None, "", "interested"}:
                     continue
-                previous = states.get(state_key)
                 if previous == value:
                     continue
-                edits.append(
-                    {
-                        "kind": kind,
-                        "posting_id": posting_id,
-                        "score"
-                        if kind == "rescore"
-                        else "status"
-                        if kind == "status"
-                        else "notes": value,
-                    }
-                )
+                edit: dict[str, object] = {
+                    "kind": kind,
+                    "posting_id": posting_id,
+                    "score" if kind == "rescore" else "status" if kind == "status" else "notes": (
+                        value
+                    ),
+                }
+                try:
+                    _parse_edit(edit)
+                except ValueError:
+                    # One mistyped cell (a score of 7, a misspelt status) must not block every
+                    # other edit in the workbook. The cell keeps its value until it is fixed.
+                    continue
+                edits.append(edit)
     finally:
         workbook.close()
     if not edits:
@@ -326,75 +335,92 @@ def _import_workbook_edits_locked(workspace: Workspace) -> EditResult | None:
     return _apply_edits(workspace, edits, source="excel", _timestamp=isoformat_utc(modified_at))
 
 
+def _excel_user_value(kind: str, value: object) -> object:
+    """Normalise a user cell as Excel stores it into the value an edit would carry."""
+    if kind == "notes":
+        # A cleared notes cell reads back as None; notes are always strings in the ledger.
+        return "" if value is None else str(value)
+    if isinstance(value, str):
+        value = value.strip()
+    if value == "":
+        return None
+    if kind == "status" and isinstance(value, str):
+        return value.casefold().replace(" ", "_")
+    return value
+
+
 def _replay_ledgers_to_workbook(workspace: Workspace) -> bool:
-    """Project authoritative feedback, edge, and layout events to the workbook."""
+    """Project authoritative feedback, edge, and layout events to the workbook file."""
     path = workspace.leads / WORKBOOK_FILENAME
     if not path.is_file():
         return False
     workbook = load_workbook(path)
     try:
-        leads = workbook["Leads"]
-        columns = _columns(leads)
-        rows = {
-            str(leads.cell(row, columns["posting_id"]).value): row
-            for row in range(2, leads.max_row + 1)
-            if leads.cell(row, columns["posting_id"]).value is not None
-        }
-        for (posting_id, field), value in _ledger_state(
-            workspace.ledgers / _FEEDBACK_LEDGER
-        ).items():
-            if posting_id in rows and field in {"my_score", "my_status", "notes"}:
-                leads.cell(rows[posting_id], columns[field], value)
-        edge_sheet = workbook["Edges"]
-        edge_columns = _columns(edge_sheet)
-        edge_rows = {
-            (
-                str(edge_sheet.cell(row, edge_columns["a"]).value),
-                str(edge_sheet.cell(row, edge_columns["b"]).value),
-            ): row
-            for row in range(2, edge_sheet.max_row + 1)
-        }
-        edge_events = _read_events(workspace.ledgers / _EDGE_LEDGER)
-        for event in edge_events:
-            a, b = sorted((str(event["a"]), str(event["b"])))
-            row = edge_rows.get((a, b))
-            if row is None:
-                row = edge_sheet.max_row + 1
-                edge_rows[(a, b)] = row
-                edge_sheet.cell(row, edge_columns["a"], a)
-                edge_sheet.cell(row, edge_columns["b"], b)
-                edge_sheet.cell(row, edge_columns["computed_strength"], 0.5)
-                edge_sheet.cell(row, edge_columns["kind"], "intra")
-            op = event.get("op")
-            if op == "reset":
-                strength = float(edge_sheet.cell(row, edge_columns["computed_strength"]).value or 0)
-                user_strength = None
-                edited = False
-            elif op == "remove":
-                strength, user_strength, edited = 0.0, 0.0, True
-            else:
-                strength = float(cast(float, event.get("strength") or 0))
-                user_strength, edited = strength, True
-            edge_sheet.cell(row, edge_columns["strength"], strength)
-            edge_sheet.cell(row, edge_columns["my_strength"], user_strength)
-            edge_sheet.cell(row, edge_columns["edited"], edited)
-        for event in _read_events(workspace.ledgers / _LAYOUT_LEDGER):
-            posting_id = str(event.get("posting_id"))
-            if posting_id not in rows:
-                continue
-            row = rows[str(posting_id)]
-            kind = str(event.get("kind"))
-            if kind == "pin":
-                leads.cell(row, columns["pinned"], value=True)
-            elif kind == "unpin":
-                leads.cell(row, columns["pinned"], value=False)
-            if kind in {"pin", "derived"} and event.get("x") is not None:
-                leads.cell(row, columns["x"], event["x"])
-                leads.cell(row, columns["y"], event["y"])
-        _recompute_scores(leads, columns, edge_sheet, edge_columns, [])
+        _project_ledgers(workspace, workbook)
         return _save_workbook(path, workbook)
     finally:
         workbook.close()
+
+
+def _project_ledgers(workspace: Workspace, workbook: Any) -> None:
+    """Apply every ledger event to an open workbook, then recompute derived scores."""
+    leads = workbook["Leads"]
+    columns = _columns(leads)
+    rows = {
+        str(leads.cell(row, columns["posting_id"]).value): row
+        for row in range(2, leads.max_row + 1)
+        if leads.cell(row, columns["posting_id"]).value is not None
+    }
+    for (posting_id, field), value in _ledger_state(workspace.ledgers / _FEEDBACK_LEDGER).items():
+        if posting_id in rows and field in {"my_score", "my_status", "notes"}:
+            _write(leads, rows[posting_id], columns[field], value)
+    edge_sheet = workbook["Edges"]
+    edge_columns = _columns(edge_sheet)
+    edge_rows = {
+        (
+            str(edge_sheet.cell(row, edge_columns["a"]).value),
+            str(edge_sheet.cell(row, edge_columns["b"]).value),
+        ): row
+        for row in range(2, edge_sheet.max_row + 1)
+    }
+    edge_events = _read_events(workspace.ledgers / _EDGE_LEDGER)
+    for event in edge_events:
+        a, b = sorted((str(event["a"]), str(event["b"])))
+        row = edge_rows.get((a, b))
+        if row is None:
+            row = edge_sheet.max_row + 1
+            edge_rows[(a, b)] = row
+            _write(edge_sheet, row, edge_columns["a"], a)
+            _write(edge_sheet, row, edge_columns["b"], b)
+            _write(edge_sheet, row, edge_columns["computed_strength"], 0.5)
+            _write(edge_sheet, row, edge_columns["kind"], "intra")
+        op = event.get("op")
+        if op == "reset":
+            strength = float(edge_sheet.cell(row, edge_columns["computed_strength"]).value or 0)
+            user_strength = None
+            edited = False
+        elif op == "remove":
+            strength, user_strength, edited = 0.0, 0.0, True
+        else:
+            strength = float(cast(float, event.get("strength") or 0))
+            user_strength, edited = strength, True
+        _write(edge_sheet, row, edge_columns["strength"], strength)
+        _write(edge_sheet, row, edge_columns["my_strength"], user_strength)
+        _write(edge_sheet, row, edge_columns["edited"], edited)
+    for event in _read_events(workspace.ledgers / _LAYOUT_LEDGER):
+        posting_id = str(event.get("posting_id"))
+        if posting_id not in rows:
+            continue
+        row = rows[str(posting_id)]
+        kind = str(event.get("kind"))
+        if kind == "pin":
+            _write(leads, row, columns["pinned"], value=True)
+        elif kind == "unpin":
+            _write(leads, row, columns["pinned"], value=False)
+        if kind in {"pin", "derived"} and event.get("x") is not None:
+            _write(leads, row, columns["x"], event["x"])
+            _write(leads, row, columns["y"], event["y"])
+    _recompute_scores(leads, columns, edge_sheet, edge_columns, [])
 
 
 def _read_events(path: Path) -> list[dict[str, object]]:
@@ -423,6 +449,15 @@ def _parse_edit(edit: Edit | Mapping[str, object]) -> dict[str, object]:
         raise ValueError(f"invalid edit: {exc}") from exc
 
 
+def _write(sheet: Any, row: int, column: int, value: object) -> None:
+    """Set one cell, including to None.
+
+    openpyxl's ``sheet.cell(row, column, value)`` silently ignores ``value=None``, so it can
+    never clear a cell; assigning ``.value`` can.
+    """
+    sheet.cell(row, column).value = value
+
+
 def _columns(sheet: object) -> dict[str, int]:
     header = next(sheet.iter_rows(min_row=1, max_row=1))  # type: ignore[attr-defined]
     return {str(cell.value): int(cell.column) for cell in header if cell.value is not None}
@@ -449,15 +484,15 @@ def _apply_pin(
         float(leads.cell(row, columns["y"]).value or 0),  # type: ignore[attr-defined]
     )
     if x is None or y is None:
-        leads.cell(row, columns["pinned"], value=False)  # type: ignore[attr-defined]
+        _write(leads, row, columns["pinned"], value=False)
         kind: Literal["unpin", "pin"] = "unpin"
         new = old
         x_value = y_value = None
     else:
         new = (round(float(cast(float, x)), 2), round(float(cast(float, y)), 2))
-        leads.cell(row, columns["x"], new[0])  # type: ignore[attr-defined]
-        leads.cell(row, columns["y"], new[1])  # type: ignore[attr-defined]
-        leads.cell(row, columns["pinned"], value=True)  # type: ignore[attr-defined]
+        _write(leads, row, columns["x"], new[0])
+        _write(leads, row, columns["y"], new[1])
+        _write(leads, row, columns["pinned"], value=True)
         kind = "pin"
         x_value, y_value = new
     if old != new:
@@ -557,8 +592,8 @@ def _recompute_scores(
             final = base[posting_id] + network_adjustment
         final = round(final, 6)
         network_adjustment = round(network_adjustment, 6)
-        leads.cell(row, lead_columns["network_adjustment"], network_adjustment)  # type: ignore[attr-defined]
-        leads.cell(row, lead_columns["final_score"], final)  # type: ignore[attr-defined]
+        _write(leads, row, lead_columns["network_adjustment"], network_adjustment)
+        _write(leads, row, lead_columns["final_score"], final)
         delta = round(final - old_final[posting_id], 6)
         if delta:
             adjusted.append((posting_id, delta))
@@ -624,10 +659,10 @@ def _apply_edge(
         computed = 0.5
         previous_strength = 0.0
         previous_user = None
-        edge_sheet.cell(edge_row, edge_columns["a"], a)
-        edge_sheet.cell(edge_row, edge_columns["b"], b)
-        edge_sheet.cell(edge_row, edge_columns["computed_strength"], computed)
-        edge_sheet.cell(edge_row, edge_columns["kind"], "intra")
+        _write(edge_sheet, edge_row, edge_columns["a"], a)
+        _write(edge_sheet, edge_row, edge_columns["b"], b)
+        _write(edge_sheet, edge_row, edge_columns["computed_strength"], computed)
+        _write(edge_sheet, edge_row, edge_columns["kind"], "intra")
     else:
         computed = float(edge_sheet.cell(edge_row, edge_columns["computed_strength"]).value or 0)
         previous_strength = float(edge_sheet.cell(edge_row, edge_columns["strength"]).value or 0)
@@ -659,9 +694,9 @@ def _apply_edge(
         edited = True
         ledger_op = "set"
         ledger_strength = effective
-    edge_sheet.cell(edge_row, edge_columns["my_strength"], user_strength)
-    edge_sheet.cell(edge_row, edge_columns["strength"], effective)
-    edge_sheet.cell(edge_row, edge_columns["edited"], edited)
+    _write(edge_sheet, edge_row, edge_columns["my_strength"], user_strength)
+    _write(edge_sheet, edge_row, edge_columns["strength"], effective)
+    _write(edge_sheet, edge_row, edge_columns["edited"], edited)
 
     edge_events = events[_EDGE_LEDGER]
     edge_seq = _next_seq(workspace.ledgers / _EDGE_LEDGER) + len(edge_events)
@@ -737,8 +772,8 @@ def _apply_edge(
         if old == new or posting_id in pins:
             continue
         row = lead_rows[posting_id]
-        leads.cell(row, lead_columns["x"], new[0])  # type: ignore[attr-defined]
-        leads.cell(row, lead_columns["y"], new[1])  # type: ignore[attr-defined]
+        _write(leads, row, lead_columns["x"], new[0])
+        _write(leads, row, lead_columns["y"], new[1])
         moved.append((posting_id, old, new))
         _event(
             layout_events,
@@ -806,6 +841,8 @@ def _ledger_state(path: Path) -> dict[tuple[str, str], object]:
         return state
     with path.open("r", encoding="utf-8") as handle:
         for line in handle:
+            if not line.strip():
+                continue
             item = json.loads(line)
             state[(str(item["posting_id"]), str(item["field"]))] = item.get("value")
     return state

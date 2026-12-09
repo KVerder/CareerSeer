@@ -26,16 +26,16 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` to do. References point to [doc
 - [x] Determinism test harness (§15)
 
 ## M2: Profile and keyword lock
-- [ ] CV text extraction: Markdown, TXT, PDF, DOCX (FR-1)
-- [ ] Preferences schema and strict loader: unknown and duplicate keys are errors (§17)
-- [ ] Pinned ESCO v1.2 reference data and Aho–Corasick matcher (§8.2)
-- [ ] YAKE keyphrases; skill-area grouping
-- [ ] `keywords build | review | lock`; stale-lock warning
-- [ ] Query planner and `plan` dry run with cost table (FR-3)
-- [ ] Fictional example profile in `examples/profile/`
+- [x] CV text extraction: Markdown, TXT, PDF, DOCX (FR-1)
+- [x] Preferences schema and strict loader: unknown and duplicate keys are errors (§17)
+- [~] Pinned ESCO v1.2 reference data and Aho–Corasick matcher (§8.2) (matcher and checksum pinning done; reference data not bundled)
+- [~] YAKE keyphrases; skill-area grouping
+- [x] `keywords build | review | lock`; stale-lock warning
+- [x] Query planner and `plan` dry run with cost table (FR-3)
+- [x] Fictional example profile (in `src/careerseer/resources/example_profile/`, copied by `init`)
 
 ## M3: Research, Tier A
-- [ ] Source interface, policy registry, shared normaliser (§9.1)
+- [~] Source interface, policy registry, shared normaliser (§9.1)
 - [ ] ATS adapters: Greenhouse, Lever, Ashby, SmartRecruiters, Workable, Recruitee, Personio
 - [ ] Board adapters: Adzuna, Reed, Jooble, Arbeitnow, Remotive
 - [ ] JSON-LD `JobPosting` extractor; ATS detection; ATS pivot (§9.4)
@@ -53,8 +53,8 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` to do. References point to [doc
 ## M5: Scoring and report v1 (first usable vertical slice)
 - [ ] Hard filters, features, rules, breakdowns (§11)
 - [ ] Markdown report, XLSX, `diff`, `explain` (§14.1)
-- [ ] Ledgers: `leads.jsonl`, `feedback.jsonl`, `edges.jsonl` (§14.2)
-- [ ] Lead book workbook: Leads, Edges, Companies, Runs, How to use; NEW flags; user-column round trip; Excel-lock handling
+- [~] Ledgers: `leads.jsonl`, `feedback.jsonl`, `edges.jsonl` (§14.2) (feedback, edges and layout ledgers done)
+- [~] Lead book workbook: Leads, Edges, Companies, Runs, How to use; NEW flags; user-column round trip; Excel-lock handling
 - [ ] Golden end-to-end fixture test
 
 ## M6: Clustering
@@ -66,18 +66,18 @@ Legend: `[x]` done · `[~]` in progress · `[ ]` to do. References point to [doc
 - [ ] Pareto shortlist with explanations
 - [ ] Oracle tests (igraph vs networkx) and known-answer graphs
 - [ ] Optional investor and contacts layers (local only)
-- [ ] Rescore propagation: strongest-path influence, shrinkage, per-rating breakdown (§11.7)
-- [ ] Network view: `careerseer view` local server, token, CSP; HTML auto-loads the workbook from its own folder; snapshot fallback; launcher scripts (§14.3)
-- [ ] Editing in the view: edge-strength slider, add/remove links, my-score field; derived runs recompute stages 3–5 offline
+- [~] Rescore propagation: strongest-path influence, shrinkage, per-rating breakdown (§11.7)
+- [~] Network view: `careerseer view` local server, token, CSP; HTML auto-loads the workbook from its own folder; snapshot fallback; launcher scripts (§14.3)
+- [~] Editing in the view: edge-strength slider, add/remove links, my-score field; derived runs recompute stages 3–5 offline
 
 ## M8: Extended sources
-- [ ] Tier B aggregators (JSearch default, SerpApi), opt-in
-- [ ] Tier C LinkedIn vendors behind `allow_unofficial` (Bright Data primary, HarvestAPI fallback)
-- [ ] Scheduler: `schedule install | status | remove` (Task Scheduler, launchd, cron); run lock; NEW marking (§14.4)
+- [~] Tier B aggregators (JSearch default, SerpApi), opt-in
+- [~] Tier C LinkedIn vendors behind `allow_unofficial` (Bright Data primary, HarvestAPI fallback)
+- [~] Scheduler: `schedule install | status | remove` (Task Scheduler, launchd, cron); run lock; NEW marking (§14.4)
 - [ ] Re-check of earlier leads: ATS membership, URL fetch, paid lookup on a separate `recheck` budget; EXPIRED and reopened marking; unchecked count in Runs sheet (§14.4)
-- [ ] Tier D web search providers with fallback chain
-- [ ] Tier E company enrichment (Companies House, Zefix, websites)
-- [ ] Grounded LLM extraction (optional)
+- [~] Tier D web search providers with fallback chain
+- [~] Tier E company enrichment (Companies House, Zefix, websites)
+- [~] Grounded LLM extraction (optional)
 - [ ] Fault-injection tests for budgets and fallbacks
 
 ## M9: Polish and v0.1.0

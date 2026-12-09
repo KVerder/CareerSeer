@@ -1,6 +1,9 @@
 # Install once with: uv run pre-commit install
+# That installs both the pre-commit hooks (fast: lint, format, types, lockfile, secrets)
+# and the pre-push hooks (the test suites CI runs).
 # Tool versions for ruff, mypy and import-linter come from uv.lock (local hooks).
-default_install_hook_types: [pre-commit]
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v5.0.0
@@ -51,3 +54,37 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+      - id: mypy-win32
+        name: mypy --strict (win32 branches)
+        entry: uv run --frozen mypy --platform win32
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: mypy-darwin
+        name: mypy --strict (darwin branches)
+        entry: uv run --frozen mypy --platform darwin
+        language: system
+        types: [python]
+        pass_filenames: false
+      - id: uv-lock-check
+        name: uv.lock matches pyproject.toml
+        entry: uv lock --check
+        language: system
+        files: ^(pyproject\.toml|uv\.lock)$
+        pass_filenames: false
+
+      # Pre-push: the same test suites CI runs, so a push is not red on arrival.
+      - id: pytest
+        name: pytest (branch coverage >= 90 %)
+        entry: uv run --frozen pytest -q
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]
+      - id: node-tests
+        name: JavaScript view tests
+        entry: uv run --frozen node --test "tests/js/**/*.test.mjs"
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push]

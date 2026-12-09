@@ -122,8 +122,11 @@ def _task_xml(spec: ScheduleSpec, clock: Clock) -> str:
 
     actions = ET.SubElement(root, qname("Actions"), {"Context": "Author"})
     action = ET.SubElement(actions, qname("Exec"))
-    ET.SubElement(action, qname("Command")).text = "careerseer"
-    ET.SubElement(action, qname("Arguments")).text = f'run --config "{spec.config_path}"'
+    ET.SubElement(action, qname("Command")).text = spec.program[0]
+    # list2cmdline applies the MSVCRT quoting rules the launched program parses with.
+    ET.SubElement(action, qname("Arguments")).text = subprocess.list2cmdline(
+        [*spec.program[1:], "run", "--config", str(spec.config_path)]
+    )
     ET.SubElement(action, qname("WorkingDirectory")).text = str(spec.config_path.parent)
     ET.indent(root, space="  ")
     return (
@@ -199,7 +202,7 @@ class WindowsTaskScheduler:
 def _plist_data(spec: ScheduleSpec) -> dict[str, object]:
     data: dict[str, object] = {
         "Label": LAUNCHD_LABEL,
-        "ProgramArguments": ["careerseer", "run", "--config", str(spec.config_path)],
+        "ProgramArguments": [*spec.program, "run", "--config", str(spec.config_path)],
         "WorkingDirectory": str(spec.config_path.parent),
         "RunAtLoad": False,
     }
@@ -309,8 +312,8 @@ def _cron_expression(spec: ScheduleSpec) -> str:
 
 
 def _cron_line(spec: ScheduleSpec) -> str:
-    config = shlex.quote(str(spec.config_path))
-    return f"{_cron_expression(spec)} careerseer run --config {config} {CRON_MARKER}"
+    command = shlex.join([*spec.program, "run", "--config", str(spec.config_path)])
+    return f"{_cron_expression(spec)} {command} {CRON_MARKER}"
 
 
 class CronScheduler:
@@ -358,7 +361,7 @@ class CronScheduler:
             return ScheduleStatus(
                 installed=True, detail="multiple marked CareerSeer cron entries", malformed=True
             )
-        if "careerseer run --config" not in entries[0]:
+        if not re.search(r"careerseer(\.exe)? run --config ", entries[0]):
             return ScheduleStatus(
                 installed=False, detail="marked cron line is malformed", malformed=True
             )
